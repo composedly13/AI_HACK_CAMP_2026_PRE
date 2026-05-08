@@ -36,7 +36,7 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql+asyncpg://user:1234@db:5432/csi_db
+      DATABASE_URL: postgresql+psycopg2://user:1234@db:5432/csi_db
       REDIS_HOST: redis
       REDIS_PORT: 6379
     depends_on:
