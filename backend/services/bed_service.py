@@ -20,3 +20,10 @@ def create_bed(request: BedCreateRequest, db: Session) -> None:
     except IntegrityError:
         db.rollback()
         raise DuplicateBedException(request.bed_id)
+
+def get_beds(db: Session):
+    beds = db.query(Bed).all()
+
+    return {
+            "beds": beds
+    }
