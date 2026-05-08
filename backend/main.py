@@ -2,11 +2,13 @@ from backend.config.database import engine
 from backend.config.database import Base
 from fastapi import FastAPI
 from backend.entities.bed import Bed
+from backend.entities.risk_result import RiskResult
 from backend.controllers.bed_controller import bed_router
 from backend.exceptions.global_handler import register_exception_handlers
 
 app = FastAPI()
 
+Base.metadata.drop_all(bind=engine)
 Base.metadata.create_all(bind=engine)
 
 register_exception_handlers(app)
