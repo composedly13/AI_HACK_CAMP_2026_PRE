@@ -10,7 +10,7 @@ from backend.exceptions.custom_exception import (
     InvalidCsiPacketHeaderException,
     InvalidCsiPacketSizeException,
 )
-from backend.schemas.response.csi_response import CsiCreateResponse
+from backend.schemas.response.csi_response import CsiRawResponse
 
 
 PACKET_SIZE = 272
@@ -18,7 +18,7 @@ PACKET_FORMAT = "4s4sIi64f"
 STREAM_NAME = "csi_stream"
 
 
-def process_csi_raw_data(body: bytes) -> CsiCreateResponse:
+def process_csi_raw_data(body: bytes) -> CsiRawResponse:
     header_tag, node_id, seq_num, rssi, csi_data = parse_csi_packet(body)
 
     received_at = int(time.time() * 1000)
@@ -31,7 +31,7 @@ def process_csi_raw_data(body: bytes) -> CsiCreateResponse:
         received_at=received_at,
     )
 
-    return CsiCreateResponse(
+    return CsiRawResponse(
         message="CSI 데이터 수신이 완료되었습니다.",
         node_id=node_id,
         seq_num=seq_num,
