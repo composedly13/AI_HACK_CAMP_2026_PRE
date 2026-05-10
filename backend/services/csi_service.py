@@ -70,7 +70,7 @@ def save_csi_log_to_redis(
                 "node_id": node_id,
                 "seq_num": seq_num,
                 "rssi": rssi,
-                "csi_matrix": json.dumps([csi_data]),
+                "csi_matrix": json.dumps(csi_data),
                 "detected_at": received_at,
                 "received_at": received_at,
             },

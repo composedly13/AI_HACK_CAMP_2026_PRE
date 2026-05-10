@@ -5,7 +5,7 @@ class CsiLogStream(BaseModel):
     node_id: str
     seq_num: int
     rssi: int
-    csi_matrix: list[list[float]]
+    csi_matrix: list[float]
     detected_at: int
     received_at: int
 
