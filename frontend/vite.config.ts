@@ -1,9 +1,14 @@
 // frontend/vite.config.ts
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // 플러그인 목록에 Tailwind를 추가.
+    tailwindcss(),
+  ],
   server: {
     host: "0.0.0.0",
     port: 5173,
