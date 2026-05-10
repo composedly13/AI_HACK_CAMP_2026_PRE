@@ -1,3 +1,5 @@
+from backend.config.redis import redis_client
+from backend.config.redis_streams import CSI_STREAM_NAME
 from backend.config.database import engine
 from backend.config.database import Base
 from fastapi import FastAPI
@@ -8,6 +10,8 @@ from backend.controllers.csi_controller import csi_router
 from backend.exceptions.global_handler import register_exception_handlers
 
 app = FastAPI()
+
+redis_client.delete(CSI_STREAM_NAME)
 
 Base.metadata.drop_all(bind=engine)
 Base.metadata.create_all(bind=engine)
