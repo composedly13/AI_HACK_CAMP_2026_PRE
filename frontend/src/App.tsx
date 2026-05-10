@@ -41,7 +41,11 @@ function App() {
 
   // 앱이 처음 켜질 때 자동으로 한 번 데이터 불러오기
   useEffect(() => {
-    fetchBeds();
+    const loadData = async () => {
+      await fetchBeds();
+    };
+
+    loadData();
   }, []);
 
   return (
@@ -100,7 +104,7 @@ function App() {
             {beds.length > 0 ? beds.length - 1 : 0}명
           </span>
         </div>
-        <div className="bg-[#151821] border border-yellow-900/50 rounded-lg px-6 py-3 flex items-center justify-between min-w-[120px]">
+        <div className="bg-[#010101] border border-yellow-900/50 rounded-lg px-6 py-3 flex items-center justify-between min-w-[120px]">
           <span className="text-yellow-500 text-sm flex items-center gap-2">
             <span className="w-2 h-2 bg-yellow-500 rounded-full"></span>주의
           </span>
