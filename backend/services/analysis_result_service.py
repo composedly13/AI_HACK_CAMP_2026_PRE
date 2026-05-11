@@ -1,3 +1,4 @@
+from backend.services import alert_service
 from backend.entities import Bed
 from backend.entities.analysis_result import AnalysisResult
 from sqlalchemy.orm import Session
@@ -17,6 +18,9 @@ def save_analysis_result(db: Session, fields: dict) -> AnalysisResult:
         pred_prob = pred_prob,
         is_anomaly = is_anomaly,
     )
+
+    if risk_level == "DANGER":
+        alert_service(fields=fields, bed=Bed)
 
     raw_output = json.dumps(
         {
