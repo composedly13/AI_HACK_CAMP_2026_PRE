@@ -39,6 +39,35 @@ function App() {
     }
   };
 
+  const addBed = async () => {
+    // 1. 등록할 침대 데이터 준비 (실제로는 입력창에서 받겠지만, 우선 랜덤하게 생성!)
+    const newBed = {
+      bed_id: `B-${Math.floor(Math.random() * 1000)}`, // 중복 방지를 위한 랜덤 ID
+      patient_name: "신규 환자",
+      status: "available",
+    };
+
+    try {
+      // 2. POST 요청 보내기
+      const response = await fetch("/api/beds", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json", // "지금 보내는 건 JSON 데이터야!"라고 알려줌
+        },
+        body: JSON.stringify(newBed), // 자바스크립트 객체를 문자열로 바꿔서 상자에 담기
+      });
+
+      if (response.ok) {
+        alert("새 침대가 성공적으로 등록되었습니다!");
+        await fetchBeds(); // 3. 등록 성공 후 목록을 다시 불러와서 화면 갱신하기
+      } else if (response.status === 409) {
+        alert("이미 존재하는 침대 ID입니다.");
+      }
+    } catch (error) {
+      console.error("등록 실패:", error);
+    }
+  };
+
   // 앱이 처음 켜질 때 자동으로 한 번 데이터 불러오기
   useEffect(() => {
     const loadData = async () => {
@@ -74,6 +103,16 @@ function App() {
             <span>최근 업데이트: {lastUpdated}</span>
           </div>
 
+          {/* 상단 버튼 영역 예시 */}
+          <div className="flex gap-2">
+            <button
+              onClick={addBed}
+              className="px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600 transition font-bold"
+            >
+              + 침대 추가
+            </button>
+          </div>
+
           {/* ✨ 요청하신 새로고침 버튼 (클릭 시 fetchBeds 실행) */}
           <button
             onClick={fetchBeds}
@@ -104,9 +143,9 @@ function App() {
             {beds.length > 0 ? beds.length - 1 : 0}명
           </span>
         </div>
-        <div className="bg-[#010101] border border-yellow-900/50 rounded-lg px-6 py-3 flex items-center justify-between min-w-[120px]">
-          <span className="text-yellow-500 text-sm flex items-center gap-2">
-            <span className="w-2 h-2 bg-yellow-500 rounded-full"></span>주의
+        <div className="bg-[#010101] border border-red-900/50 rounded-lg px-6 py-3 flex items-center justify-between min-w-[120px]">
+          <span className="text-red-500 text-sm flex items-center gap-2">
+            <span className="w-2 h-2 bg-red-500 rounded-full"></span>위험
           </span>
           <span className="text-xl font-bold">{beds.length > 0 ? 1 : 0}명</span>
         </div>
@@ -118,13 +157,11 @@ function App() {
           beds.map((bed, index) => {
             // UI 테스트용 임시 로직: 첫 번째 데이터를 제외하고는 '정상' 처리
             const isWarning = index === 1;
-            const statusColor = isWarning
-              ? "text-yellow-500"
-              : "text-green-500";
+            const statusColor = isWarning ? "text-red-500" : "text-green-500";
             const borderColor = isWarning
-              ? "border-yellow-500/30 shadow-[0_0_15px_rgba(234,179,8,0.1)]"
+              ? "border-red-500/30 shadow-[0_0_15px_rgba(234,179,8,0.1)]"
               : "border-green-500/30 shadow-[0_0_15px_rgba(34,197,94,0.1)]";
-            const statusText = isWarning ? "주의" : "정상";
+            const statusText = isWarning ? "위험" : "정상";
 
             return (
               <div
