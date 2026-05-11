@@ -1,6 +1,7 @@
-from backend.services import alert_service
+from backend.services.alert_service import save_csi_alert
 from backend.entities import Bed
 from backend.entities.analysis_result import AnalysisResult
+from backend.exceptions.custom_exception import BedNotFoundByNodeException
 from sqlalchemy.orm import Session
 import json
 
@@ -8,6 +9,8 @@ def save_analysis_result(db: Session, fields: dict) -> AnalysisResult:
     node_id = fields["node_id"]
 
     bed = db.query(Bed).filter(Bed.node_id == node_id).first()
+    if bed is None:
+        raise BedNotFoundByNodeException(node_id)
 
     pred_class = fields.get("pred_class") or "Normal"
     pred_prob = float(fields.get("pred_prob", 0.92))
@@ -20,7 +23,7 @@ def save_analysis_result(db: Session, fields: dict) -> AnalysisResult:
     )
 
     if risk_level == "DANGER":
-        alert_service(fields=fields, bed=Bed)
+        save_csi_alert(fields=fields, bed=bed)
 
     raw_output = json.dumps(
         {
