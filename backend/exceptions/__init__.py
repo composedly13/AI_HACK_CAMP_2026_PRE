@@ -1,4 +1,5 @@
 from backend.exceptions.custom_exception import (
+    AlertNotFoundException,
     AppException,
     BedNotFoundByNodeException,
     CsiLogSaveException,
@@ -9,6 +10,7 @@ from backend.exceptions.custom_exception import (
 from backend.exceptions.global_handler import register_exception_handlers
 
 __all__ = [
+    "AlertNotFoundException",
     "AppException",
     "BedNotFoundByNodeException",
     "CsiLogSaveException",
