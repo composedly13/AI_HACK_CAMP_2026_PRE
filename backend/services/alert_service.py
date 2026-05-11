@@ -34,7 +34,7 @@ def send_csi_alert() -> CsiAlertResponse:
 
     message_id, fields = stream_data[0]
 
-    return CsiAlertResponse(
+    response = CsiAlertResponse(
         bed_id=fields["bed_id"],
         nickname=fields["nickname"],
         pred_class=fields["pred_class"],
@@ -43,3 +43,7 @@ def send_csi_alert() -> CsiAlertResponse:
         feature_vector=json.loads(fields["feature_vector"]),
         detected_at=int(fields["detected_at"]),
     )
+
+    redis_client.xdel(ALERT_STREAM_KEY, message_id)
+
+    return response
