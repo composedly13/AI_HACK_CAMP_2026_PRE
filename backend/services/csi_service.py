@@ -70,6 +70,8 @@ def save_csi_log_to_redis(
                 "rssi": rssi,
                 "detected_at": detected_at,
             },
+            maxlen=200,
+            approximate=True,
         )
     except RedisError as exc:
         raise CsiLogSaveException() from exc

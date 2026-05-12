@@ -62,5 +62,7 @@ def save_analysis_result_redis(fields: dict) -> None:
             "is_anomaly": is_anomaly,
             "cnn_timestamp": cnn_timestamp,
             "risk_score": risk_score,
-        }
+        },
+        maxlen=600,
+        approximate=True,
     )
