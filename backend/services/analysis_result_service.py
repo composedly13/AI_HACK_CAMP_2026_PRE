@@ -3,7 +3,6 @@ import json
 from backend.entities import Bed
 from backend.entities.analysis_result import AnalysisResult
 from backend.exceptions.custom_exception import BedNotFoundByNodeException
-from backend.utils import compress_float64_sequence
 from sqlalchemy.orm import Session
 
 def save_analysis_result(db: Session, fields: dict) -> AnalysisResult:
@@ -14,7 +13,7 @@ def save_analysis_result(db: Session, fields: dict) -> AnalysisResult:
         raise BedNotFoundByNodeException(node_id)
 
     sllm_summary = str(fields.get("sllm_summary", "none"))
-    sllm_timestamp = int(fields.get("sllm_timestamp", "0")) == "1"
+    sllm_timestamp = int(fields.get("sllm_timestamp", 0))
     secure_log = json.dumps(
         {
             "node_id": node_id,
