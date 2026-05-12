@@ -1,0 +1,98 @@
+services:
+
+  # ── 인프라 ──────────────────────────────────────────────────────────────────
+  db:
+    image: postgres:16
+    restart: always
+    environment:
+      POSTGRES_USER: ${DB_USER:-user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-1234}
+      POSTGRES_DB: ${DB_NAME:-csi_db}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-user} -d ${DB_NAME:-csi_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── FastAPI 백엔드 ──────────────────────────────────────────────────────────
+  # ESP32 → POST /csi/raw 수신 후 csi_log_stream 에 기록
+  backend:
+    build:
+      context: ../AI_HACK_CAMP_2026-backend
+      dockerfile: backend/Dockerfile
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${DB_USER:-user}:${DB_PASSWORD:-1234}@db:5432/${DB_NAME:-csi_db}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ── sLLM Worker (csi_analysis_stream → PostgreSQL 저장) ─────────────────────
+  # 백엔드의 sllm_worker.py 를 별도 프로세스로 실행
+  # AI Worker 가 생성한 분석 결과를 DB 에 영구 저장
+  sllm-worker:
+    build:
+      context: ../AI_HACK_CAMP_2026-backend
+      dockerfile: backend/Dockerfile
+    restart: always
+    command: ["python", "-m", "backend.workers.sllm_worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${DB_USER:-user}:${DB_PASSWORD:-1234}@db:5432/${DB_NAME:-csi_db}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+
+  # ── AI Worker (CNN 추론 + sLLM 요약) ────────────────────────────────────────
+  # csi_log_stream → TFLite INT8 CNN → risk_score → (이상시) sLLM 요약
+  #                → csi_analysis_stream
+  # 백엔드의 cnn_worker.py 를 완전히 대체 (cnn_worker 는 실행하지 않음)
+  #
+  # 사전 준비: ../AI_HACK_CAMP_2026-ai/models/ 에 아래 파일이 있어야 함
+  #   - activity_cnn_int8.tflite  (저장소 포함)
+  #   - sllm_model.gguf           (별도 다운로드 필요 — Bllossom-3B/8B Q4_K_M)
+  ai-worker:
+    build:
+      context: ../AI_HACK_CAMP_2026-ai
+      dockerfile: Dockerfile
+    restart: always
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      CSI_STREAM_NAME: csi_log_stream
+      CSI_RESULT_STREAM: csi_analysis_stream
+    volumes:
+      # 이미지 빌드 후에도 모델 파일을 교체할 수 있도록 바인드 마운트
+      - ../AI_HACK_CAMP_2026-ai/models:/app/models:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+
+volumes:
+  db_data:
+  redis_data:
