@@ -2,7 +2,7 @@ import json
 import time
 
 from backend.config.redis import redis_client
-from backend.config.redis_streams import CSI_STREAM_NAME
+from backend.config.redis_streams import CSI_LOG_NAME
 from backend.services.analysis_result_service import save_analysis_result_redis
 
 
@@ -26,7 +26,7 @@ def run_cnn_worker() -> None:
     while True:
         stream_data = redis_client.xread(
             {
-                CSI_STREAM_NAME: last_id,
+                CSI_LOG_NAME: last_id,
             },
             count=1,
             block=1000,
