@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"d:\\\\csi\\\\AI_HACK_CAMP_2026-ai\" -Recurse)",
+      "Bash(Select-Object FullName)",
+      "Bash(Sort-Object FullName)",
+      "Bash(ls \"d:/csi/AI_HACK_CAMP_2026-deploy/\" 2>/dev/null && echo \"EXISTS\" || echo \"EMPTY_OR_MISSING\")",
+      "Read(//d/csi/**)"
+    ]
+  }
+}
