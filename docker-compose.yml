@@ -34,7 +34,7 @@ services:
   # ESP32 → POST /csi/raw 수신 후 csi_log_stream 에 기록
   backend:
     build:
-      context: ../AI_HACK_CAMP_2026-backend
+      context: .
       dockerfile: backend/Dockerfile
     restart: always
     ports:
@@ -54,7 +54,7 @@ services:
   # AI Worker 가 생성한 분석 결과를 DB 에 영구 저장
   sllm-worker:
     build:
-      context: ../AI_HACK_CAMP_2026-backend
+      context: .
       dockerfile: backend/Dockerfile
     restart: always
     command: ["python", "-m", "backend.workers.sllm_worker"]
@@ -80,7 +80,7 @@ services:
   #   - sllm_model.gguf           (별도 다운로드 필요 — Bllossom-3B/8B Q4_K_M)
   ai-worker:
     build:
-      context: ../AI_HACK_CAMP_2026-ai
+      context: ./ai
       dockerfile: Dockerfile
     restart: always
     environment:
@@ -90,7 +90,7 @@ services:
       CSI_RESULT_STREAM: csi_analysis_stream
     volumes:
       # 이미지 빌드 후에도 모델 파일을 교체할 수 있도록 바인드 마운트
-      - ../AI_HACK_CAMP_2026-ai/models:/app/models:ro
+      - ./ai/models:/app/models:ro
     depends_on:
       redis:
         condition: service_healthy
