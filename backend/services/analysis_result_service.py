@@ -1,9 +1,10 @@
-from backend.services.alert_service import save_csi_alert
+import json
+
 from backend.entities import Bed
 from backend.entities.analysis_result import AnalysisResult
 from backend.exceptions.custom_exception import BedNotFoundByNodeException
+from backend.utils import compress_float64_sequence
 from sqlalchemy.orm import Session
-import json
 
 def save_analysis_result(db: Session, fields: dict) -> AnalysisResult:
     node_id = fields["node_id"]
@@ -12,53 +13,30 @@ def save_analysis_result(db: Session, fields: dict) -> AnalysisResult:
     if bed is None:
         raise BedNotFoundByNodeException(node_id)
 
-    pred_class = fields.get("pred_class") or "Normal"
-    pred_prob = float(fields.get("pred_prob", 0.92))
-    is_anomaly = str(fields.get("is_anomaly", "0")) == "1"
-
-    risk_level = convert_to_analysis_level(
-        pred_class = pred_class,
-        pred_prob = pred_prob,
-        is_anomaly = is_anomaly,
-    )
-
-    if risk_level == "DANGER":
-        save_csi_alert(fields=fields, bed=bed)
-
-    raw_output = json.dumps(
+    sllm_summary = str(fields.get("sllm_summary", "none"))
+    sllm_timestamp = int(fields.get("sllm_timestamp", "0")) == "1"
+    secure_log = json.dumps(
         {
             "node_id": node_id,
             "seq_num": int(fields["seq_num"]),
-            "pred_class": pred_class,
-            "pred_prob": pred_prob,
-            "is_anomaly": is_anomaly,
-            "llm_summary": fields.get("llm_summary", "임시 분석 결과입니다."),
-            "feature_vector": json.loads(fields.get("feature_vector", "[]")),
+            "label": str(fields["label"]),
+            "cnn_score": float(fields["cnn_score"]),
+            "energy": float(fields["energy"]),
+            "is_anomaly": fields["is_anomaly"],
+            "cnn_timestamp": int(fields["cnn_timestamp"]),
+            "risk_score": float(fields["risk_score"]),
         },
         ensure_ascii=False,
     )
     
     analysis_result = AnalysisResult(
         bed_id=bed.id,
-        raw_output=raw_output,
-        risk_level=risk_level,
-        secure_log=raw_output.encode("utf-8"),  # MVP용 임시 암호화 로그
+        secure_log = secure_log,
+        sllm_summary=sllm_summary,
+        sllm_timestamp=sllm_timestamp,
     )
 
     db.add(analysis_result)
     db.flush()
 
     return analysis_result
-    
-def convert_to_analysis_level(
-    pred_class: str,
-    pred_prob: float,
-    is_anomaly: bool,
-) -> str:
-    if is_anomaly or pred_class == "Fall":
-        return "DANGER"
-
-    if pred_prob < 0.7:
-        return "CAUTION"
-
-    return "NORMAL"
