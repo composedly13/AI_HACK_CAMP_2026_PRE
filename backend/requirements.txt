@@ -18,3 +18,5 @@ numpy
 pandas
 
 python-multipart
+
+cryptography
