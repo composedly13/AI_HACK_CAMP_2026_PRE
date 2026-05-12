@@ -28,7 +28,7 @@ def save_analysis_result_db(db: Session, fields: dict) -> AnalysisResult:
             "risk_score": float(fields["risk_score"]),
         },
         ensure_ascii=False,
-    )
+    ).encode("utf-8")
     
     analysis_result = AnalysisResult(
         bed_id=bed.id,
