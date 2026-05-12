@@ -4,7 +4,7 @@ import struct
 from redis.exceptions import RedisError
 
 from backend.config.redis import redis_client
-from backend.config.redis_streams import CSI_STREAM_NAME
+from backend.config.redis_streams import CSI_LOG_NAME
 from backend.exceptions.custom_exception import (
     CsiLogSaveException,
     InvalidCsiPacketHeaderException,
@@ -62,7 +62,7 @@ def save_csi_log_to_redis(
 ) -> None:
     try:
         redis_client.xadd(
-            CSI_STREAM_NAME,
+            CSI_LOG_NAME,
             {
                 "node_id": node_id,
                 "seq_num": seq_num,

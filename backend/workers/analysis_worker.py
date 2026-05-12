@@ -1,11 +1,11 @@
 from backend.config.redis import redis_client
-from backend.config.redis_streams import CSI_STREAM_NAME
+from backend.config.redis_streams import CSI_LOG_NAME
 
 last_id = "$"
 
 while True:
     messages = redis_client.xread(
-        streams={CSI_STREAM_NAME: last_id},
+        streams={CSI_LOG_NAME: last_id},
         count=1,
         block=5000,
     )
