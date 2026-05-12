@@ -5,7 +5,7 @@ from backend.entities.analysis_result import AnalysisResult
 from backend.exceptions.custom_exception import BedNotFoundByNodeException
 from sqlalchemy.orm import Session
 
-def save_analysis_result(db: Session, fields: dict) -> AnalysisResult:
+def save_analysis_result_db(db: Session, fields: dict) -> AnalysisResult:
     node_id = fields["node_id"]
 
     bed = db.query(Bed).filter(Bed.node_id == node_id).first()
