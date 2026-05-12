@@ -24,6 +24,25 @@ class DuplicateBedException(AppException):
         )
 
 
+class BedNotFoundByNodeException(AppException):
+    def __init__(self, node_id: str) -> None:
+        self.node_id = node_id
+        super().__init__(
+            message=f"해당 node_id에 연결된 침대가 없습니다. node_id={node_id}",
+            error_code="BED_NOT_FOUND_BY_NODE_ID",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+
+class AlertNotFoundException(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            message="조회할 알림이 없습니다.",
+            error_code="ALERT_NOT_FOUND",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+
 class CsiLogSaveException(AppException):
     def __init__(self) -> None:
         super().__init__(
