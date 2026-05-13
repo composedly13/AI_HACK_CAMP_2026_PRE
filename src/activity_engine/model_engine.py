@@ -2,7 +2,7 @@ import numpy as np
 from pathlib import Path
 
 try:
-    import tflite_runtime.interpreter as tflite
+    from tflite_runtime.interpreter import Interpreter as tflite
 except ImportError:
     from tensorflow.lite.python.interpreter import Interpreter as tflite
 
