@@ -1,153 +1,185 @@
-AI_HACK_CAMP_2026-Project (Edge AI Module)
-📌 프로젝트 개요
-본 프로젝트는 CSI(Channel State Information) 신호 기반의 비접촉식 환자 모니터링 시스템을 위한 AI 추론 및 요약 엔진입니다. 라즈베리 파이 5 엣지 환경에서 실시간으로 이상 징후를 감지하고, 국산 sLLM을 활용해 현장 상황을 요약하여 관리자에게 전달합니다.
+# AI Worker — CSI 기반 실시간 이상 감지 엔진
 
-📂 최종 디렉터리 구조
-리팩토링을 통해 실전 배포(worker.py)와 현장 데이터 수집(tools/)에 최적화된 구조로 재편되었습니다.
+ESP32 센서가 수집한 Wi-Fi CSI 신호를 분석해 낙상·움직임·정상 수면을 분류하고,  
+이상 감지 시 sLLM이 자동으로 현황 요약을 생성합니다.
 
-AI_HACK_CAMP_2026-ai/
-├── Dockerfile                  # 라즈베리 파이 5(ARM64) 배포용 도커 설정
-├── requirements.txt            # tflite-runtime, llama-cpp-python, redis 등 의존성
-├── models/                     # 양자화 모델 저장소
-│   ├── activity_cnn_int8.tflite # CSI 이상 탐지용 CNN 모델
-│   ├── vital_apnea_int8.tflite  # 무호흡 감지용 CNN 모델
-│   └── sllm_model.gguf          # 국산 sLLM (EXAONE 3.0 또는 Bllossom) - 별도 다운로드 필요
-├── tools/                      # 현장 운영 도구
-│   └── data_collector.py        # 실시간 Redis Stream 데이터 수집 및 학습셋 저장 도구
-└── src/                        # 핵심 서비스 로직
-    ├── worker.py               # 24시간 실시간 분석 실행 엔진 (Redis 연동 데몬)
-    ├── test_local.py           # 1회성 로컬 모델 추론 테스트 스크립트
-    ├── activity_engine/        # CSI 추론 모듈 (Preprocessing & TFLite)
-    ├── summary_engine/         # sLLM 요약 모듈 (llama-cpp-python)
-    └── core/                   # 통합 제어 모듈
-        ├── orchestrator.py     # 전체 파이프라인 연결자
-        └── risk_scoring.py     # CNN 확신도 & Energy 기반 위험 지수 산출
+---
 
-🚀 주요 기능 및 수정 사항
-실시간 워커 시스템 (src/worker.py): Redis Stream(csi_log_stream)을 구독하여 데이터가 들어오는 즉시 분석하고 결과를 csi_analysis_stream으로 쏴주는 비동기 파이프라인 구축.
+## 시스템에서의 역할
 
-현장 데이터 수집기 (tools/data_collector.py): 해커톤 현장에서 침대 설치 후 라벨별(NORMAL, MOVE, FALL) 실제 데이터를 즉시 수집하여 JSON으로 저장하는 기능 추가.
+```
+ESP32 → [백엔드] → csi_log_stream → [AI Worker] → csi_analysis_stream → [sllm-worker] → DB
+```
 
-Orchestrator 최적화: 이상 징후(is_anomaly) 발생 시에만 sLLM을 호출하여 엣지 디바이스의 리소스 소모를 최소화하며, cnn_score, energy, risk_score를 포함한 상세 페이로드를 생성합니다.
+AI Worker는 Redis `csi_log_stream`을 실시간 구독하며, 20개 샘플(1초치)이 쌓일 때마다 추론을 실행합니다.
 
-국산 sLLM 지원: 국내 모델(EXAONE, Bllossom 등)을 llama-cpp-python을 통해 오프라인 환경에서 구동합니다.
+---
 
-🛠 실행 및 배포 방법
-1. 의존성 설치 (Docker 권장)
-라즈베리 파이에서 도커를 사용하여 환경을 일관되게 유지합니다.
+## 디렉터리 구조
 
+```
+ai/
+├── Dockerfile                       # 라즈베리파이 ARM64 배포용
+├── requirements.txt
+├── models/
+│   ├── activity_cnn_int8.tflite     # 활동 분류 CNN (저장소 포함)
+│   ├── vital_apnea_int8.tflite      # 무호흡 감지 CNN (저장소 포함)
+│   └── sllm_model.gguf              # sLLM 모델 ← 별도 다운로드 필요
+├── src/
+│   ├── worker.py                    # 메인 실행 파일 (Redis 데몬)
+│   ├── test_local.py                # 로컬 추론 테스트
+│   ├── core/
+│   │   ├── orchestrator.py          # 전체 파이프라인 조율
+│   │   └── risk_scoring.py          # 위험도 산출 로직
+│   ├── activity_engine/
+│   │   ├── model_engine.py          # TFLite 추론
+│   │   └── preprocessing.py         # 20샘플 윈도우 전처리
+│   └── summary_engine/
+│       └── llama_cpp_wrapper.py     # sLLM 호출 래퍼
+└── tools/
+    └── data_collector.py            # 현장 학습 데이터 수집기
+```
+
+---
+
+## 사전 준비
+
+### 1. sLLM 모델 다운로드
+
+저장소에 포함되지 않으므로 직접 다운로드 후 `models/` 에 배치해야 합니다.
+
+| 환경 | 권장 모델 | 용량 |
+|------|-----------|------|
+| RAM 4GB | Bllossom-3B Q4_K_M | ~2GB |
+| RAM 8GB | Bllossom-8B Q4_K_M | ~5GB |
+
+```bash
+# 다운로드 후 복사
+cp <다운로드_경로>/bllossom.gguf models/sllm_model.gguf
+
+# 확인
+ls models/
+# activity_cnn_int8.tflite  vital_apnea_int8.tflite  sllm_model.gguf
+```
+
+### 2. 환경 변수 (기본값으로 동작, 필요 시 수정)
+
+| 변수 | 기본값 | 설명 |
+|------|--------|------|
+| `REDIS_HOST` | `localhost` | Redis 서버 주소 |
+| `REDIS_PORT` | `6379` | Redis 포트 |
+| `CSI_STREAM_NAME` | `csi_log_stream` | 입력 스트림 |
+| `CSI_RESULT_STREAM` | `csi_analysis_stream` | 출력 스트림 |
+
+---
+
+## 실행 방법
+
+### Docker (라즈베리파이 배포 권장)
+
+```bash
 docker build -t csi-ai-worker .
-docker run --network host csi-ai-worker
+docker run --network host \
+  -v $(pwd)/models:/app/models:ro \
+  csi-ai-worker
+```
 
-2. 현장 데이터 수집 (학습용)
-현장에서 팀원들이 연기하는 동안 데이터를 수집합니다.
+> **배포 환경에서는 `deploy` 브랜치의 `docker-compose`를 사용하세요.**  
+> 위 명령은 단독 테스트용입니다.
 
-# 300초 동안 정상 수면 데이터 수집
-python tools/data_collector.py --label NORMAL --duration 300
+### 직접 실행 (로컬 테스트)
 
-3. 로컬 모델 테스트
-수집된 샘플 데이터를 사용하여 추론 결과를 확인합니다.
-
-python src/test_local.py models/activity_cnn_int8.tflite models/sllm_model.gguf '{"csi_matrix": [...]}'
-
-4. 📊 입출력 데이터 예시
-Input (csi_log_stream): 백엔드가 ESP32로부터 수신한 64차원 CSI 진폭 데이터 (20Hz 샘플링).
-
-Output (csi_analysis_stream):
-
-{
-  "node_id": "NODE_001",
-  "seq_num": 42,
-  "label": "anomaly",
-  "cnn_score": 0.87,
-  "energy": 15.34,
-  "is_anomaly": "true",
-  "cnn_timestamp": 1715512205123,
-  "risk_score": 72.5,
-  "sllm_summary": "현재 상태는 anomaly입니다. 위험 점수는 72.5이고 즉각적인 확인이 필요합니다."
-}
-
-※ sllm_summary는 is_anomaly가 true일 때만 포함됩니다.
-
-📂 5. 상세 디렉터리 및 파일 설명
-
-📁 src/ (핵심 서비스 로직)
-worker.py: 시스템의 메인 실행 엔진입니다. Redis csi_log_stream을 실시간으로 모니터링하며 데이터 유입 시 분석 파이프라인을 가동하고, 결과를 csi_analysis_stream에 씁니다.
-
-test_local.py: 현장에서 센서 연결 없이 특정 JSON 데이터를 입력하여 모델의 추론 결과를 즉시 확인하는 테스트 도구입니다.
-
-core/orchestrator.py: CSI 분석 결과에 위험 점수를 결합하고, 이상 징후 시에만 sLLM 요약을 호출하는 통합 제어 모듈입니다.
-
-activity_engine/: 64차원 CSI 신호의 전처리(preprocessing.py) 및 TFLite 기반 추론(model_engine.py)을 담당합니다.
-
-summary_engine/: llama-cpp-python을 사용하여 로컬 환경에서 국산 sLLM 요약을 생성합니다.
-
-📁 tools/ (운영 및 학습 도구)
-data_collector.py: 현장 환경에 최적화된 모델 학습을 위해 실시간 데이터를 라벨링하여 저장하는 데이터 수집기입니다.
-
-📁 models/ (AI 모델 저장소)
-activity_cnn_int8.tflite: 엣지 환경에 최적화된 양자화된 CNN 추론 모델입니다.
-
-vital_apnea_int8.tflite: 무호흡 감지용 양자화 CNN 모델입니다.
-
-sllm_model.gguf: 로컬에서 구동되는 국산 소형 언어 모델(EXAONE 또는 Bllossom) 파일입니다. 별도로 다운로드하여 models/ 디렉터리에 배치해야 합니다.
-
-6. 🍓 라즈베리 파이 배포 가이드
-
-현장 배포 시에는 아래의 핵심 항목만 라즈베리 파이에 복사합니다.
-
-필수 폴더: src/, models/, tools/
-
-설정 파일: Dockerfile, requirements.txt
-
-7. 🛠️ 상세 설치 및 실행 절차
-
-Step 1: 시스템 의존성 및 패키지 설치
-도커를 사용하는 것이 가장 권장되나, 직접 설치 시 아래 과정을 따릅니다.
-
-# 시스템 라이브러리 설치 (TFLite 및 llama-cpp 빌드용)
-sudo apt-get update && sudo apt-get install -y build-essential cmake libgomp1
-
-# 파이썬 의존성 설치
+```bash
+# 의존성 설치 (Linux/Mac 권장, Windows는 tflite-runtime 미지원)
 pip install -r requirements.txt
 
-Step 2: 현장 데이터 수집 (시연 전 필수)
-현장 환경(침대 배치 등)에 맞춘 데이터 수집이 필요합니다.
-
-# FALL(낙상) 데이터를 10초 동안 수집하여 저장
-python tools/data_collector.py --label FALL --duration 10
-
-Step 3: 실시간 서비스 구동
-모든 컨테이너가 준비되면 AI 워커를 실행합니다.
-
-# Redis 서버가 구동 중인 상태에서 실행
+# Redis가 실행 중인 상태에서
 python src/worker.py
+```
 
-8. 입출력 데이터 규격 및 흐름
+---
 
-전체 흐름:
-ESP32 → POST /csi/raw → 백엔드(FastAPI) → csi_log_stream → [AI 워커] → csi_analysis_stream → sllm_worker → PostgreSQL DB
+## 로컬 추론 테스트
 
-입력(Input): Redis csi_log_stream을 통한 64차원 CSI 진폭 데이터 리스트 (0.0~150.0 범위, 20Hz 샘플링).
+연결 없이 모델 출력만 확인하고 싶을 때 사용합니다.
+
+```bash
+python src/test_local.py
+```
+
+---
+
+## 현장 데이터 수집
+
+대회장 설치 후 환경에 맞는 학습 데이터를 수집할 때 사용합니다.
+
+```bash
+# 정상 수면 300초 수집
+python tools/data_collector.py --label NORMAL --duration 300
+
+# 움직임 데이터 60초 수집
+python tools/data_collector.py --label MOVE --duration 60
+
+# 낙상 데이터 10초 수집 (팀원 시연)
+python tools/data_collector.py --label FALL --duration 10
+```
+
+수집된 데이터는 JSON 파일로 저장되어 모델 재학습에 사용할 수 있습니다.
+
+---
+
+## 추론 파이프라인 상세
+
+```
+Redis 수신 → JSON 파싱 → 전처리 → CNN 추론 → 위험도 계산 → Redis 저장
+```
+
+### 전처리 (`activity_engine/preprocessing.py`)
+- 64차원 CSI 진폭 벡터를 버퍼에 누적
+- **20개 샘플(1초치)** 이 모이면 윈도우 생성
+- 에너지 = `mean(abs(window))` (진폭 원본 기준, 스케일 20.0)
+- 정규화 = `clip(window / 20.0, 0.0, 1.0)` → 모델 입력 shape: `(1, 20, 64, 1)`
+
+### CNN 추론 (`activity_engine/model_engine.py`)
+- INT8 양자화 TFLite 모델 사용 (엣지 최적화)
+- 출력 3개 클래스: `NORMAL` / `MOVE` / `FALL`
+- Softmax 후 최고 확률 클래스 선택
+
+### 위험도 계산 (`core/risk_scoring.py`)
+
+| 라벨 | 확신도 가중치 | 에너지 가중치 | 보너스 |
+|------|:---:|:---:|:---:|
+| NORMAL | 70% | 30% | 0 |
+| MOVE | 72% | 28% | +3 |
+| FALL | 75% | 25% | +10 |
+
+- `risk_score = (accuracy × 가중치) + (정규화_에너지 × 가중치) + 보너스`
+- `is_anomaly = risk_score > 65.0`
+
+---
+
+## 입출력 데이터 규격
+
+### 입력 — `csi_log_stream`
 
 | 필드 | 타입 | 설명 |
 |------|------|------|
-| node_id | String | ESP32 기기 식별자 |
-| seq_num | Integer | 패킷 순서 번호 |
-| csi_matrix | JSON String | 64차원 float 배열 |
-| rssi | Integer | 신호 세기 |
-| detected_at | Integer | ESP32 측 Unix timestamp (초) |
+| `node_id` | String | ESP32 기기 ID (예: `NODE_001`) |
+| `seq_num` | Integer | 패킷 순번 |
+| `csi_matrix` | JSON String | 64개 float 배열 (진폭 0~150) |
+| `rssi` | Integer | 수신 신호 강도 (dBm) |
+| `detected_at` | Integer | 센서 측 Unix timestamp (초) |
 
-출력(Output): csi_analysis_stream에 저장되는 분석 결과.
+### 출력 — `csi_analysis_stream`
 
 | 필드 | 타입 | 설명 |
 |------|------|------|
-| node_id | String | 기기 식별자 |
-| seq_num | Integer | 패킷 순서 번호 |
-| label | String | CNN 예측 라벨 |
-| cnn_score | Float | CNN 판단 확신도 (0~1) |
-| energy | Float | CSI 활동량 수치 |
-| is_anomaly | String | "true"/"false" (JSON 직렬화) |
-| cnn_timestamp | Integer | AI 분석 완료 시각 (Unix ms) |
-| risk_score | Float | 실제 위험 지수 (0~100) |
-| sllm_summary | String | AI 요약 (is_anomaly=true 시에만 포함) |
+| `node_id` | String | 기기 ID |
+| `seq_num` | Integer | 패킷 순번 |
+| `label` | String | `NORMAL` / `MOVE` / `FALL` |
+| `cnn_score` | Float | CNN 확신도 (0~1) |
+| `energy` | Float | CSI 활동량 수치 |
+| `is_anomaly` | String | `"true"` / `"false"` |
+| `cnn_timestamp` | Integer | AI 분석 완료 시각 (Unix ms) |
+| `risk_score` | Float | 위험 지수 (0~100) |
+| `sllm_summary` | String | 상황 요약 (`is_anomaly=true` 시에만 포함) |
