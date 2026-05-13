@@ -28,3 +28,14 @@ async def ws_csi_risk_score_api(
         await stream_risk_score(ws, node_id)
     except WebSocketDisconnect:
         print(f"websocket disconnected: node_id={node_id}")
+
+# @wb_router.websocket("/ws/alert}")
+# async def ws_alert_api(
+#         ws: WebSocket,
+# ):
+#     await ws.accept()
+#
+#     try:
+#         await stream_alert(ws)
+#     except WebSocketDisconnect:
+#         print(f"websocket disconnected")

@@ -1,9 +1,8 @@
-import asyncio
-
 from fastapi import WebSocket
 
 from backend.config.redis_async import redis_async_client
 from backend.config.redis_streams import CSI_ANALYSIS_NAME
+from backend.schemas.response.csi_ws_response import RiskScoreResponse
 
 
 async def stream_risk_score(
@@ -31,9 +30,11 @@ async def stream_risk_score(
 
                 if stream_node_id != node_id:
                     continue
+                response = RiskScoreResponse(
+                    node_id=stream_node_id,
+                    risk_score=float(fields["risk_score"])
+                )
+                await ws.send_json(response.model_dump())
 
-                await ws.send_json({
-                    "type": "RISK_SCORE",
-                    "node_id": stream_node_id,
-                    "risk_score": float(fields["risk_score"])
-                })
+# async def stream_alert(ws: WebSocket,) -> None:
+#
