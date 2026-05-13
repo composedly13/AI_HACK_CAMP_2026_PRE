@@ -1,5 +1,8 @@
 import asyncio
 from fastapi import APIRouter, WebSocket
+from starlette.websockets import WebSocketDisconnect
+
+from backend.services.csi_ws_service import stream_risk_score
 
 wb_router = APIRouter()
 
@@ -13,3 +16,15 @@ async def ws_test(ws: WebSocket):
         })
 
         await asyncio.sleep(1)
+
+@wb_router.websocket("/ws/csi/{node_id}")
+async def ws_csi_risk_score_api(
+        ws: WebSocket,
+        node_id: str,
+):
+    await ws.accept()
+
+    try:
+        await stream_risk_score(ws, node_id)
+    except WebSocketDisconnect:
+        print(f"websocket disconnected: node_id={node_id}")
