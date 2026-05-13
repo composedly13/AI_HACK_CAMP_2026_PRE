@@ -37,4 +37,4 @@ if __name__ == "__main__":
     parser.add_argument("--label", required=True, help="NORMAL, MOVE, FALL 중 하나")
     parser.add_argument("--duration", type=int, default=10)
     args = parser.parse_args()
-    collect_data(args.label, args.duration, "localhost", "CsiLogStream")
+    collect_data(args.label, args.duration, "localhost", "csi_log_stream")
