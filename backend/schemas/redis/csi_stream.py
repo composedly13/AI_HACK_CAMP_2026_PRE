@@ -18,3 +18,13 @@ class CsiAnalysisStream(BaseModel):
     is_anomaly: bool
     llm_summary: str
     feature_vector: list[float] 
+
+class CsiAlertStream(BaseModel):
+    bed_id: str
+    nickname: str
+    pred_class: str
+    is_anomaly: bool
+    llm_summary: str
+    feature_vector: list[float]
+    detected_at: int
+    
