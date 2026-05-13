@@ -1,13 +1,11 @@
 import time
 import json
 from activity_engine import CSIActivityEngine
-from summary_engine import generate_summary, SUMMARY_PROMPT
 from .risk_scoring import calculate_risk_score
 
 class Orchestrator:
-    def __init__(self, tflite_model_path: str, llm_model_path: str, node_id: str = "BED_001"):
+    def __init__(self, tflite_model_path: str, node_id: str = "BED_001"):
         self.activity_engine = CSIActivityEngine(tflite_model_path)
-        self.llm_model_path = llm_model_path
         self.default_node_id = node_id
 
     def run(self, raw_csi_input, node_id: str = None, seq_num: int = 0) -> dict:
@@ -31,7 +29,7 @@ class Orchestrator:
             label=activity_result.get("label"),
         )
 
-        payload = {
+        return {
             "node_id": str(node_id),
             "seq_num": int(seq_num),
             "is_anomaly": bool(is_anomaly),
@@ -42,16 +40,3 @@ class Orchestrator:
             "cnn_timestamp": int(time.time() * 1000),
             "sllm_summary": None,
         }
-
-        if payload["is_anomaly"]:
-            prompt = SUMMARY_PROMPT.format(
-                is_anomaly=payload["is_anomaly"],
-                node_id=payload["node_id"],
-                label=payload["label"],
-                accuracy=payload["cnn_score"],
-                risk_score=payload["risk_score"],
-                energy=payload["energy"],
-            )
-            payload["sllm_summary"] = generate_summary(self.llm_model_path, prompt)
-
-        return payload

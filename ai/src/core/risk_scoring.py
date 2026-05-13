@@ -2,7 +2,8 @@ DEFAULT_ENERGY_SCALE = 20.0
 DEFAULT_RISK_THRESHOLD = 65.0
 MIN_RISK_THRESHOLD = 60.0
 MAX_RISK_THRESHOLD = 70.0
-ABNORMAL_LABEL = "anomaly"
+HIGH_RISK_LABELS  = {"FALL"}
+MEDIUM_RISK_LABELS = {"MOVE"}
 
 
 def calculate_risk_score(
@@ -18,10 +19,15 @@ def calculate_risk_score(
     energy_weight = 30.0
     bonus_score = 0.0
 
-    if label and label.lower() == ABNORMAL_LABEL.lower():
+    upper_label = (label or "").upper()
+    if upper_label in HIGH_RISK_LABELS:
         accuracy_weight = 75.0
         energy_weight = 25.0
-        bonus_score = 5.0
+        bonus_score = 10.0
+    elif upper_label in MEDIUM_RISK_LABELS:
+        accuracy_weight = 72.0
+        energy_weight = 28.0
+        bonus_score = 3.0
 
     risk_score = float((accuracy * accuracy_weight) + (normalized_energy * energy_weight) + bonus_score)
     risk_score = min(100.0, risk_score)
