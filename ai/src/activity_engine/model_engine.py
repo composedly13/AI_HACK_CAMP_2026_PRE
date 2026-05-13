@@ -2,7 +2,7 @@ import numpy as np
 from pathlib import Path
 
 try:
-    import tflite_runtime.interpreter as tflite
+    from tflite_runtime.interpreter import Interpreter as tflite
 except ImportError:
     from tensorflow.lite.python.interpreter import Interpreter as tflite
 
@@ -52,10 +52,16 @@ class CSIActivityEngine:
             label = "anomaly" if prob >= 0.5 else "normal"
             return prob, label
 
-        if output.ndim == 1 and output.shape[0] > 1:
+        LABELS = ["NORMAL", "MOVE", "FALL"]
+        CONFIDENCE_THRESHOLD = 0.55
+        if output.ndim == 1 and output.shape[0] == len(LABELS):
             probabilities = _softmax(output)
             best_index = int(np.argmax(probabilities))
-            return float(probabilities[best_index]), f"class_{best_index}"
+            best_prob = float(probabilities[best_index])
+            # 낮은 confidence는 NORMAL로 처리 (배포 환경 도메인 차이 보정)
+            if best_prob < CONFIDENCE_THRESHOLD:
+                return best_prob, "NORMAL"
+            return best_prob, LABELS[best_index]
 
         raise ValueError("예상치 못한 모델 출력 형식입니다.")
 

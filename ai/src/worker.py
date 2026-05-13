@@ -1,15 +1,16 @@
 import os
 import json
 import time
+import threading
 import redis
 from core.orchestrator import Orchestrator
+from llm_worker import run_llm_worker
 
 def main():
     print("[*] AI Worker 초기화 중...")
 
     redis_host = os.getenv("REDIS_HOST", "localhost")
     redis_port = int(os.getenv("REDIS_PORT", 6379))
-    # 백엔드 redis_streams.py 기준: csi_log_stream / csi_analysis_stream
     stream_name = os.getenv("CSI_STREAM_NAME", "csi_log_stream")
     result_stream = os.getenv("CSI_RESULT_STREAM", "csi_analysis_stream")
 
@@ -24,8 +25,17 @@ def main():
     tflite_path = "models/activity_cnn_int8.tflite"
     llm_path = "models/sllm_model.gguf"
 
-    orchestrator = Orchestrator(tflite_model_path=tflite_path, llm_model_path=llm_path)
-    print(f"[+] AI Orchestrator 로드 완료. '{stream_name}' 모니터링 시작.")
+    orchestrator = Orchestrator(tflite_model_path=tflite_path)
+    print(f"[+] CNN Orchestrator 로드 완료. '{stream_name}' 모니터링 시작.")
+
+    # LLM worker — 별도 스레드로 실행 (CNN 루프 블로킹 없음)
+    llm_thread = threading.Thread(
+        target=run_llm_worker,
+        args=(r, result_stream, llm_path),
+        daemon=True,
+        name="llm-worker",
+    )
+    llm_thread.start()
 
     last_id = "$"
     while True:
@@ -44,16 +54,14 @@ def main():
                     seq_num = int(payload.get("seq_num", 0))
                     raw_csi = payload["csi_matrix"]
 
-                    print(f"\n[>] 분석 시작 (ID: {msg_id}, node: {node_id}, seq: {seq_num})")
                     start_time = time.time()
-
                     analysis_result = orchestrator.run(raw_csi, node_id=node_id, seq_num=seq_num)
 
                     if analysis_result is None:
                         continue
 
                     elapsed = time.time() - start_time
-                    print(f"[+] 분석 완료 ({elapsed:.2f}초): {analysis_result['label']}")
+                    print(f"[+] {analysis_result['label']} | risk={analysis_result['risk_score']} | {elapsed:.2f}s")
 
                     result_payload = {
                         "node_id": analysis_result["node_id"],
@@ -65,9 +73,6 @@ def main():
                         "cnn_timestamp": analysis_result["cnn_timestamp"],
                         "risk_score": analysis_result["risk_score"],
                     }
-
-                    if analysis_result.get("sllm_summary"):
-                        result_payload["sllm_summary"] = analysis_result["sllm_summary"]
 
                     r.xadd(result_stream, result_payload, maxlen=600, approximate=True)
 
