@@ -1,4 +1,10 @@
+import sys
+import io
 from pathlib import Path
+
+# Windows PowerShell 환경에서 한글 출력 깨짐 방지
+if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
 _llm_instance = None
 _llm_model_path = None
