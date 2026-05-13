@@ -1,7 +1,6 @@
 from backend.services.csi_service import process_csi_raw_data
 from fastapi import Request
 from backend.schemas.response.csi_response import CsiRawResponse
-import struct
 from fastapi import APIRouter
 
 csi_router = APIRouter()
