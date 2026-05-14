@@ -17,3 +17,10 @@ class InitAlertResponse(BaseModel):
 class AlertRiskScoreResponse(BaseModel):
     type: str = "ALERT_RISK_SCORE"
     risk_score: float
+
+
+class WebSocketErrorResponse(BaseModel):
+    type: str = "ERROR"
+    message: str
+    error_code: str
+    details: dict | None = None
