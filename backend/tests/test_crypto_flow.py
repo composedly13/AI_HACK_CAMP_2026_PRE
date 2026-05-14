@@ -13,8 +13,7 @@ from backend.config.database import Base, SessionLocal, engine
 from backend.entities import AnalysisResult, Bed
 from backend.services.analysis_result_service import save_analysis_result_db
 from backend.services import risk_score_secure_service
-from backend.utils import crypto
-from backend.utils.fernet_crypto import get_fernet
+from backend.utils.fernet_crypto import decrypt_bytes, encrypt_bytes, get_fernet
 from backend.utils.gorilla_compressor import compress_risk_scores
 
 
@@ -33,7 +32,6 @@ class CryptoFlowTestCase(unittest.TestCase):
     def setUp(self):
         Base.metadata.drop_all(bind=engine)
         Base.metadata.create_all(bind=engine)
-        crypto.get_fernet.cache_clear()
         get_fernet.cache_clear()
 
     def tearDown(self):
@@ -42,10 +40,10 @@ class CryptoFlowTestCase(unittest.TestCase):
     def test_encrypt_log_round_trip(self):
         plaintext = b"sensitive-log"
 
-        encrypted = crypto.encrypt_log(plaintext)
+        encrypted = encrypt_bytes(plaintext)
 
         self.assertNotEqual(encrypted, plaintext)
-        self.assertEqual(crypto.decrypt_log(encrypted), plaintext)
+        self.assertEqual(decrypt_bytes(encrypted), plaintext)
 
     def test_analysis_result_db_encrypts_secure_log(self):
         db = SessionLocal()
@@ -78,7 +76,7 @@ class CryptoFlowTestCase(unittest.TestCase):
 
             self.assertEqual(stored.sllm_summary, "낙상 위험 요약")
             self.assertEqual(
-                get_fernet().decrypt(stored.secure_log),
+                decrypt_bytes(stored.secure_log),
                 compress_risk_scores([0.1, 0.4, 0.9]),
             )
         finally:
@@ -126,7 +124,7 @@ class CryptoFlowTestCase(unittest.TestCase):
             stored = db.query(AnalysisResult).filter_by(id=result.id).one()
 
             self.assertEqual(
-                get_fernet().decrypt(stored.secure_log),
+                decrypt_bytes(stored.secure_log),
                 compress_risk_scores([0.1, 0.2, 0.4, 0.5]),
             )
         finally:

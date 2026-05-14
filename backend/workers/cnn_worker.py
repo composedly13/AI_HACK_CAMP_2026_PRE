@@ -1,6 +1,5 @@
 import json
 import logging
-import time
 
 from redis.exceptions import RedisError
 
@@ -10,27 +9,13 @@ from backend.services.analysis_result_service import (
     AnalysisResultRedisSaveException,
     save_analysis_result_redis,
 )
-
+from backend.workers.cnn_analysis_model import analyze_csi_with_cnn
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
 )
 logger = logging.getLogger(__name__)
-
-
-def analyze_csi_with_cnn(csi_matrix: list[float]) -> dict:
-    """
-    TODO: 실제 CNN 모델 연결 전 임시 함수
-    """
-    return {
-        "label": "NORMAL",
-        "cnn_score": 0.0,
-        "energy": 0.0,
-        "is_anomaly": False,
-        "cnn_timestamp": int(time.time() * 1000),
-        "risk_score": 0.0,
-    }
 
 
 def run_cnn_worker() -> None:

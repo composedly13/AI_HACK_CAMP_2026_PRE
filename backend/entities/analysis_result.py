@@ -5,7 +5,9 @@ from sqlalchemy import (
     LargeBinary,
     Text,
 )
+
 from backend.config.database import Base
+
 
 class AnalysisResult(Base):
     __tablename__ = "analysis_results"

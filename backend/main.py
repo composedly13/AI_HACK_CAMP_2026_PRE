@@ -1,13 +1,12 @@
-from backend.config.redis import redis_client
-from backend.config.redis_streams import CSI_LOG_NAME
-from backend.config.database import engine
-from backend.config.database import Base
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware  # 👉 CORS 미들웨어 추가!
 
-from backend.controllers.csi_ws_controller import wb_router
 from backend.controllers.bed_controller import bed_router
 from backend.controllers.csi_controller import csi_router
+from backend.controllers.csi_ws_controller import ws_router
+from backend.config.database import Base, engine
+from backend.config.redis import redis_client
+from backend.config.redis_streams import CSI_LOG_NAME
 from backend.exceptions.global_handler import register_exception_handlers
 
 app = FastAPI()
@@ -30,8 +29,14 @@ register_exception_handlers(app)
 
 app.include_router(bed_router)
 app.include_router(csi_router)
-app.include_router(wb_router)
+app.include_router(ws_router)
+
 
 @app.get("/")
+<<<<<<< HEAD
 def health():
     return {"message": "Hello World"}
+=======
+def health() -> dict[str, str]:
+    return {"message": "Hello World"}
+>>>>>>> develop
