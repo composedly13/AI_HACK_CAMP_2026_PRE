@@ -168,8 +168,7 @@ const AlertPopup = ({
         {/* 2. 상세 상태 및 시간 */}
         <div className="bg-black/40 rounded-lg p-4 mb-6 text-center text-gray-300 text-sm border border-red-500/30">
           <p>
-            현재 상태:{" "}
-            <span className="text-white font-bold">{data.label}</span>
+            현재 상태: <span className="text-white font-bold">{"낙상"}</span>
           </p>
           <p>
             신호 발생 시각:{" "}
