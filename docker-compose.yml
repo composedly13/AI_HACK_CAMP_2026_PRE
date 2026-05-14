@@ -55,6 +55,7 @@ services:
       - .:/app
 
   frontend:
+    image: csi-react
     container_name: csi-react-server
     build:
       context: ./frontend
