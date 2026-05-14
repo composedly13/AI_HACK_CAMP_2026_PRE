@@ -1,5 +1,7 @@
 from sqlalchemy import Column, Integer, String
+
 from backend.config.database import Base
+
 
 class Bed(Base):
     __tablename__ = "beds"

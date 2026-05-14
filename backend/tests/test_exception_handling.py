@@ -17,7 +17,7 @@ os.environ.setdefault("FERNET_KEY", Fernet.generate_key().decode("utf-8"))
 from backend.config.database import Base, get_db
 from backend.controllers.bed_controller import bed_router
 from backend.controllers.csi_controller import csi_router
-from backend.controllers.csi_ws_controller import wb_router
+from backend.controllers.csi_ws_controller import ws_router
 from backend.exceptions.global_handler import register_exception_handlers
 from backend.services import csi_ws_service
 
@@ -53,7 +53,7 @@ class ExceptionHandlingTestCase(unittest.TestCase):
         register_exception_handlers(app)
         app.include_router(bed_router)
         app.include_router(csi_router)
-        app.include_router(wb_router)
+        app.include_router(ws_router)
 
         def override_get_db():
             db = self.TestSessionLocal()

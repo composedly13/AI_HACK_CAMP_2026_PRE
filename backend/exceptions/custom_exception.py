@@ -77,15 +77,6 @@ class BedNotFoundByNodeException(AppException):
         )
 
 
-class AlertNotFoundException(AppException):
-    def __init__(self) -> None:
-        super().__init__(
-            message="조회할 알림이 없습니다.",
-            error_code="ALERT_NOT_FOUND",
-            status_code=status.HTTP_404_NOT_FOUND,
-        )
-
-
 class EmptyRequestBodyException(AppException):
     def __init__(self) -> None:
         super().__init__(

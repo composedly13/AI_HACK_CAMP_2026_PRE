@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+
 class BedCreateRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 

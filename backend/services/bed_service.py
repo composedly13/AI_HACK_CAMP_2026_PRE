@@ -38,12 +38,11 @@ def create_bed(request: BedCreateRequest, db: Session) -> None:
         db.rollback()
         raise BedCreateException() from exc
 
-def get_beds(db: Session):
+
+def get_beds(db: Session) -> dict[str, list[Bed]]:
     try:
         beds = db.query(Bed).all()
     except SQLAlchemyError as exc:
         raise BedQueryException() from exc
 
-    return {
-            "beds": beds
-    }
+    return {"beds": beds}

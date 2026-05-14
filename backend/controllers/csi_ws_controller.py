@@ -1,6 +1,7 @@
 import asyncio
 import logging
-from fastapi import APIRouter, WebSocket, Depends, WebSocketDisconnect
+
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from backend.config.database import get_db
@@ -8,7 +9,7 @@ from backend.exceptions.custom_exception import WebSocketAppException
 from backend.schemas.response.csi_ws_response import WebSocketErrorResponse
 from backend.services.csi_ws_service import stream_risk_score, stream_alert
 
-wb_router = APIRouter()
+ws_router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
@@ -25,22 +26,22 @@ async def send_websocket_error(
     )
     await ws.close(code=exc.close_code)
 
-@wb_router.websocket("/ws/test")
+
+@ws_router.websocket("/ws/test")
 async def ws_test(ws: WebSocket):
     await ws.accept()
 
     while True:
-        await ws.send_json({
-            "message": "websocket connected"
-        })
+        await ws.send_json({"message": "websocket connected"})
 
         await asyncio.sleep(1)
 
-@wb_router.websocket("/ws/csi/{node_id}")
+
+@ws_router.websocket("/ws/csi/{node_id}")
 async def ws_csi_risk_score_api(
-        ws: WebSocket,
-        node_id: str,
-):
+    ws: WebSocket,
+    node_id: str,
+) -> None:
     await ws.accept()
 
     try:
@@ -67,11 +68,12 @@ async def ws_csi_risk_score_api(
             ),
         )
 
-@wb_router.websocket("/ws/alert")
+
+@ws_router.websocket("/ws/alert")
 async def ws_alert_api(
-        ws: WebSocket,
-        db: Session = Depends(get_db),
-):
+    ws: WebSocket,
+    db: Session = Depends(get_db),
+) -> None:
     await ws.accept()
 
     try:

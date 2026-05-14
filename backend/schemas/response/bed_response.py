@@ -1,14 +1,15 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+
 
 class BedResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     bed_id: str
     nickname: str
     age: int
     disease: str
-    
-    class Config:
-        from_attributes = True
+
 
 class BedsResponse(BaseModel):
     beds: list[BedResponse]

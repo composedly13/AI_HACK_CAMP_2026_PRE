@@ -25,7 +25,7 @@ def process_csi_raw_data(body: bytes) -> CsiRawResponse:
     if not body:
         raise EmptyRequestBodyException()
 
-    header_tag, node_id, detected_at, seq_num, rssi, csi_data = parse_csi_packet(body)
+    _, node_id, detected_at, seq_num, rssi, csi_data = parse_csi_packet(body)
 
     save_csi_log_to_redis(
         node_id=node_id,
@@ -42,7 +42,7 @@ def process_csi_raw_data(body: bytes) -> CsiRawResponse:
     )
 
 
-def parse_csi_packet(body: bytes):
+def parse_csi_packet(body: bytes) -> tuple[str, str, int, int, int, list[float]]:
     if len(body) != PACKET_SIZE:
         raise InvalidCsiPacketSizeException(
             expected_size=PACKET_SIZE,

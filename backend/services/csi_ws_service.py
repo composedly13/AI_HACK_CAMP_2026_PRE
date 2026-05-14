@@ -22,19 +22,17 @@ logger = logging.getLogger(__name__)
 
 
 async def stream_risk_score(
-        ws: WebSocket,
-        node_id: str,
+    ws: WebSocket,
+    node_id: str,
 ) -> None:
-    last_id="$"
+    last_id = "$"
 
     while True:
         try:
             messages = await redis_async_client.xread(
-                streams={
-                    CSI_ANALYSIS_NAME: last_id
-                },
+                streams={CSI_ANALYSIS_NAME: last_id},
                 count=1,
-                block=3000
+                block=3000,
             )
         except RedisError as exc:
             raise WebSocketStreamReadException(CSI_ANALYSIS_NAME) from exc
@@ -64,9 +62,10 @@ async def stream_risk_score(
                 )
                 await ws.send_json(response.model_dump())
 
+
 async def stream_alert(
-        ws: WebSocket,
-        db: Session
+    ws: WebSocket,
+    db: Session,
 ) -> None:
     last_id = "$"
     alert_started = False
@@ -107,9 +106,7 @@ async def stream_alert(
 
                 if not alert_started and is_anomaly:
                     try:
-                        bed = db.query(Bed).filter(
-                            Bed.node_id == stream_node_id
-                        ).first()
+                        bed = db.query(Bed).filter(Bed.node_id == stream_node_id).first()
                     except SQLAlchemyError as exc:
                         raise WebSocketDatabaseException("침대 조회") from exc
 
