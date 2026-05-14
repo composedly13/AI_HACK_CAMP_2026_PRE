@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { API_BASE, WS_BASE } from "./config";
 import { FiX } from "react-icons/fi";
+import { API_BASE, WS_BASE } from "./config";
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import StatsOverview from "./components/StatsOverview";
@@ -84,8 +84,29 @@ const ALERT_THRESHOLD = 0.7;
 const ALERT_HISTORY_SIZE = 10;
 const ADMIN_PASSWORD = "admin";
 
-function clampScore(score: number) {
-  return Math.max(0, Math.min(1, score));
+// 1 이상도 허용.
+// 음수만 0으로 보정.
+function normalizeRiskScore(score: number) {
+  return Math.max(0, score);
+}
+
+function formatSignalTime(timestamp?: number | string) {
+  if (timestamp === undefined || timestamp === null || timestamp === "") {
+    return new Date().toLocaleTimeString();
+  }
+
+  const numericTimestamp = Number(timestamp);
+
+  if (Number.isNaN(numericTimestamp)) {
+    return String(timestamp);
+  }
+
+  const timestampMs =
+    numericTimestamp < 10_000_000_000
+      ? numericTimestamp * 1000
+      : numericTimestamp;
+
+  return new Date(timestampMs).toLocaleTimeString();
 }
 
 function App() {
@@ -105,23 +126,19 @@ function App() {
 
   const [alertData, setAlertData] = useState<AlertData | null>(null);
 
-  // 알람 팝업 그래프용 risk_score 기록
   const [alertRiskHistory, setAlertRiskHistory] = useState<number[]>([]);
 
-  // risk_score 0.7 이상 로그 저장
   const [dangerLogs, setDangerLogs] = useState<DangerLogEntry[]>([]);
 
-  // 로그 확인 모달 상태
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [adminPassword, setAdminPassword] = useState("");
   const [isLogUnlocked, setIsLogUnlocked] = useState(false);
   const [passwordError, setPasswordError] = useState("");
 
-  // 처음 받은 상세 알림 정보를 저장해두는 곳
   const lastAlertInfoRef = useRef<AlertData | null>(null);
 
   const pushAlertRiskScore = useCallback((score: number) => {
-    const safeScore = clampScore(score);
+    const safeScore = normalizeRiskScore(score);
 
     setAlertRiskHistory((prev) => {
       const nextHistory = [...prev, safeScore];
@@ -136,7 +153,7 @@ function App() {
         return;
       }
 
-      const safeScore = clampScore(riskScore);
+      const safeScore = normalizeRiskScore(riskScore);
 
       if (safeScore < ALERT_THRESHOLD) {
         return;
@@ -158,7 +175,6 @@ function App() {
       setDangerLogs((prev) => {
         const lastLog = prev[prev.length - 1];
 
-        // 같은 시간에 같은 값이 중복 저장되는 것을 줄이기 위한 간단한 방어 코드
         if (
           lastLog &&
           lastLog.bed_id === newLog.bed_id &&
@@ -210,7 +226,6 @@ function App() {
     setDangerLogs([]);
   };
 
-  // 전체 알람 관제용 웹소켓
   useEffect(() => {
     const alertWs = new WebSocket(`${WS_BASE}/ws/alert`);
 
@@ -237,21 +252,19 @@ function App() {
           return;
         }
 
-        // 그래프용 기록은 모든 알림 risk_score 수신마다 App에서 쌓음
+        const signalTime = formatSignalTime(data.cnn_timestamp);
+
         pushAlertRiskScore(riskScore);
 
-        const safeRiskScore = clampScore(riskScore);
+        const safeRiskScore = normalizeRiskScore(riskScore);
         const isDanger = safeRiskScore >= ALERT_THRESHOLD;
 
-        // 1. 처음 오는 상세 알림 메시지
         if (isFullAlertMessage(data)) {
           const fullAlertData: AlertData = {
             bed_id: data.bed_id,
             nickname: data.nickname,
             label: data.label,
-            cnn_timestamp: new Date(
-              Number(data.cnn_timestamp),
-            ).toLocaleTimeString(),
+            cnn_timestamp: signalTime,
             sllm_summary:
               data.sllm_summary && data.sllm_summary !== "none"
                 ? data.sllm_summary
@@ -259,7 +272,6 @@ function App() {
             risk_score: safeRiskScore,
           };
 
-          // 이후 risk_score만 들어와도 팝업을 다시 만들 수 있도록 저장
           lastAlertInfoRef.current = fullAlertData;
 
           if (!isDanger) {
@@ -274,15 +286,25 @@ function App() {
           return;
         }
 
-        // 2. 이후 risk_score만 오는 메시지
         setAlertData((prev) => {
           const storedAlertInfo = lastAlertInfoRef.current;
 
-          if (isDanger) {
-            saveDangerLog(safeRiskScore, prev ?? storedAlertInfo);
+          const updatedAlertInfo = storedAlertInfo
+            ? {
+                ...storedAlertInfo,
+                risk_score: safeRiskScore,
+                cnn_timestamp: signalTime,
+              }
+            : null;
+
+          if (updatedAlertInfo) {
+            lastAlertInfoRef.current = updatedAlertInfo;
           }
 
-          // 이미 팝업이 떠 있는 상태
+          if (isDanger) {
+            saveDangerLog(safeRiskScore, prev ?? updatedAlertInfo);
+          }
+
           if (prev) {
             if (!isDanger) {
               console.log(
@@ -294,21 +316,16 @@ function App() {
             return {
               ...prev,
               risk_score: safeRiskScore,
+              cnn_timestamp: signalTime,
             };
           }
 
-          // 팝업이 닫혀 있는 상태이고 위험 점수도 낮으면 아무것도 안 함
           if (!isDanger) {
             return null;
           }
 
-          // 팝업이 닫혀 있는데 risk_score가 다시 0.7 이상이면
-          // 마지막 상세 알림 정보를 이용해 다시 팝업 생성
-          if (storedAlertInfo) {
-            return {
-              ...storedAlertInfo,
-              risk_score: safeRiskScore,
-            };
+          if (updatedAlertInfo) {
+            return updatedAlertInfo;
           }
 
           console.warn(
@@ -342,7 +359,6 @@ function App() {
     };
   }, [pushAlertRiskScore, saveDangerLog]);
 
-  // 침대 목록 불러오기
   const fetchBeds = useCallback(async () => {
     setIsRefreshing(true);
 
@@ -388,7 +404,6 @@ function App() {
     }
   }, []);
 
-  // 최초 렌더링 후 침대 목록 불러오기
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void fetchBeds();
@@ -399,7 +414,6 @@ function App() {
     };
   }, [fetchBeds]);
 
-  // 침대 등록 처리
   const handleAddBedSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -477,7 +491,7 @@ function App() {
 
       {isLogModalOpen && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[60] p-4">
-          <div className="bg-[#151821] border border-gray-700 rounded-2xl w-full max-w-3xl p-6 shadow-2xl relative">
+          <div className="bg-[#151821] border border-gray-700 rounded-2xl w-full max-w-4xl p-6 shadow-2xl relative">
             <button
               onClick={handleCloseLogModal}
               className="absolute top-4 right-4 text-gray-400 hover:text-white transition"
@@ -487,7 +501,7 @@ function App() {
 
             <h2 className="text-xl font-bold mb-2">위험 로그 조회</h2>
             <p className="text-sm text-gray-400 mb-6">
-              관리자만 열람이 가능합니다.
+              관리자만 열람 가능합니다.
             </p>
 
             {!isLogUnlocked ? (
@@ -500,7 +514,7 @@ function App() {
                     type="password"
                     value={adminPassword}
                     onChange={(e) => setAdminPassword(e.target.value)}
-                    placeholder="암호를 입력하세요."
+                    placeholder="암호를 입력하세요"
                     className="w-full bg-[#0B0E14] border border-gray-700 rounded-lg px-4 py-3 focus:border-red-500 outline-none"
                     autoFocus
                   />
@@ -540,40 +554,65 @@ function App() {
                     아직 저장된 위험 로그가 없습니다.
                   </div>
                 ) : (
-                  <div className="max-h-[420px] overflow-y-auto rounded-xl border border-gray-700">
-                    <table className="w-full text-sm">
+                  <div className="max-h-[420px] overflow-y-auto overflow-x-auto rounded-xl border border-gray-700">
+                    <table className="w-full min-w-[980px] table-fixed text-sm">
                       <thead className="sticky top-0 bg-[#0B0E14] text-gray-400">
                         <tr>
-                          <th className="text-left px-4 py-3">저장 시각</th>
-                          <th className="text-left px-4 py-3">병상</th>
-                          <th className="text-left px-4 py-3">환자</th>
-                          <th className="text-left px-4 py-3">상태</th>
-                          <th className="text-left px-4 py-3">Risk</th>
-                          <th className="text-left px-4 py-3">AI 요약</th>
+                          <th className="w-[190px] whitespace-nowrap break-keep text-left px-4 py-3">
+                            저장 시각
+                          </th>
+                          <th className="w-[120px] whitespace-nowrap break-keep text-left px-4 py-3">
+                            신호 시각
+                          </th>
+                          <th className="w-[90px] whitespace-nowrap break-keep text-left px-4 py-3">
+                            병상
+                          </th>
+                          <th className="w-[90px] whitespace-nowrap break-keep text-left px-4 py-3">
+                            환자
+                          </th>
+                          <th className="w-[80px] whitespace-nowrap break-keep text-left px-4 py-3">
+                            상태
+                          </th>
+                          <th className="w-[80px] whitespace-nowrap break-keep text-left px-4 py-3">
+                            Risk
+                          </th>
+                          <th className="whitespace-nowrap break-keep text-left px-4 py-3">
+                            AI 요약
+                          </th>
                         </tr>
                       </thead>
+
                       <tbody>
                         {[...dangerLogs].reverse().map((log) => (
                           <tr
                             key={log.id}
                             className="border-t border-gray-800 hover:bg-gray-800/40"
                           >
-                            <td className="px-4 py-3 text-gray-300 whitespace-nowrap">
+                            <td className="whitespace-nowrap break-keep px-4 py-3 text-gray-300">
                               {log.logged_at}
                             </td>
-                            <td className="px-4 py-3 text-white font-bold">
+
+                            <td className="whitespace-nowrap break-keep px-4 py-3 text-gray-300">
+                              {log.cnn_timestamp}
+                            </td>
+
+                            <td className="whitespace-nowrap break-keep px-4 py-3 font-bold text-white">
                               {log.bed_id}
                             </td>
-                            <td className="px-4 py-3 text-gray-300">
+
+                            <td className="whitespace-nowrap break-keep px-4 py-3 text-gray-300">
                               {log.nickname}
                             </td>
-                            <td className="px-4 py-3 text-yellow-300">
+
+                            <td className="whitespace-nowrap break-keep px-4 py-3 text-yellow-300">
                               {"낙상"}
                             </td>
-                            <td className="px-4 py-3 text-red-400 font-black">
+
+                            <td className="whitespace-nowrap break-keep px-4 py-3 font-black text-red-400">
                               {log.risk_score.toFixed(2)}
                             </td>
-                            <td className="px-4 py-3 text-gray-300">
+
+                            <td className="break-keep px-4 py-3 text-gray-300">
                               {log.sllm_summary}
                             </td>
                           </tr>

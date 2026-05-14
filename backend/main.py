@@ -21,7 +21,6 @@ app.add_middleware(
 
 redis_client.delete(CSI_LOG_NAME)
 
-Base.metadata.drop_all(bind=engine)
 Base.metadata.create_all(bind=engine)
 
 register_exception_handlers(app)

@@ -8,37 +8,37 @@ interface BedCardProps {
   bed: BedData;
 }
 
-// 백엔드 WebSocket 응답 형식
-// 예: {"type":"RISK_SCORE","node_id":"NODE01","risk_score":0.51}
 interface RiskScoreMessage {
   type?: "RISK_SCORE";
   node_id?: string;
   risk_score: number | string;
 }
 
+const GRAPH_HEIGHT = 20;
+const GRAPH_HISTORY_SIZE = 20;
+const ALERT_THRESHOLD = 0.7;
+
+function normalizeRiskScore(score: number) {
+  return Math.max(0, score);
+}
+
 const BedCard = ({ bed }: BedCardProps) => {
   const [riskScore, setRiskScore] = useState<number>(0);
-  const [history, setHistory] = useState<number[]>(Array(20).fill(0));
+  const [history, setHistory] = useState<number[]>(
+    Array(GRAPH_HISTORY_SIZE).fill(0),
+  );
 
-  // 침대 등록 시 입력한 node_id 사용
-  // csi_test_packet_280bytes.bin 안의 node_id가 NODE01이면
-  // 침대 등록 node_id도 반드시 NODE01이어야 함
   const activeNodeId = bed.node_id;
 
   const wsRef = useRef<WebSocket | null>(null);
 
-  // 그래프 데이터를 업데이트하는 함수
   const updateGraph = (score: number) => {
-    // risk_score는 0~1 사이 값으로 제한
-    const safeScore = Math.max(0, Math.min(1, score));
+    const safeScore = normalizeRiskScore(score);
 
     setRiskScore(safeScore);
-
-    // 기존 20개 중 맨 앞 1개 제거 + 새 점수 추가
     setHistory((prev) => [...prev.slice(1), safeScore]);
   };
 
-  // 실시간 risk_score 수신용 WebSocket
   useEffect(() => {
     if (!activeNodeId) {
       console.warn(
@@ -61,13 +61,11 @@ const BedCard = ({ bed }: BedCardProps) => {
 
         const data: RiskScoreMessage = JSON.parse(event.data);
 
-        // 백엔드가 여러 타입의 메시지를 보낼 경우 RISK_SCORE만 처리
         if (data.type && data.type !== "RISK_SCORE") {
           console.warn("RISK_SCORE 메시지가 아닙니다:", data);
           return;
         }
 
-        // 현재 카드의 node_id와 수신된 node_id가 다르면 무시
         if (data.node_id && data.node_id !== activeNodeId) {
           console.warn(
             `현재 카드 node_id와 수신 node_id가 다릅니다. 카드=${activeNodeId}, 수신=${data.node_id}`,
@@ -75,7 +73,6 @@ const BedCard = ({ bed }: BedCardProps) => {
           return;
         }
 
-        // risk_score가 없으면 무시
         if (data.risk_score === undefined || data.risk_score === null) {
           console.warn("risk_score가 없는 메시지입니다:", data);
           return;
@@ -83,7 +80,6 @@ const BedCard = ({ bed }: BedCardProps) => {
 
         const newScore = Number(data.risk_score);
 
-        // 숫자로 변환 불가능하면 무시
         if (Number.isNaN(newScore)) {
           console.warn("risk_score가 숫자가 아닙니다:", data.risk_score);
           return;
@@ -116,7 +112,6 @@ const BedCard = ({ bed }: BedCardProps) => {
     };
   }, [activeNodeId, bed.bed_id]);
 
-  // 테스트용 CSI 바이너리 파일을 백엔드 /csi/raw로 전송
   const handleSendTestCSI = async () => {
     try {
       const fileRes = await fetch("/csi_test_packet_280bytes.bin");
@@ -158,12 +153,15 @@ const BedCard = ({ bed }: BedCardProps) => {
     }
   };
 
-  const isWarning = riskScore >= 0.7;
+  const isWarning = riskScore >= ALERT_THRESHOLD;
+
+  const graphMaxValue = Math.max(1, ALERT_THRESHOLD, riskScore, ...history);
 
   const graphPath = history
     .map((val, i) => {
       const x = (i / (history.length - 1)) * 100;
-      const y = 20 - val * 20;
+      const normalizedY = val / graphMaxValue;
+      const y = GRAPH_HEIGHT - normalizedY * GRAPH_HEIGHT;
 
       return `${i === 0 ? "M" : "L"} ${x},${y}`;
     })
@@ -220,14 +218,34 @@ const BedCard = ({ bed }: BedCardProps) => {
             >
               {riskScore.toFixed(2)}
             </span>
+
+            <span className="text-[10px] text-gray-500 mt-1">
+              0.7이상 : 위험
+            </span>
           </div>
 
           <div className="w-32 h-12">
             <svg
-              viewBox="0 0 100 20"
+              viewBox={`0 0 100 ${GRAPH_HEIGHT}`}
               className="w-full h-full"
               preserveAspectRatio="none"
             >
+              <line
+                x1="0"
+                y1={
+                  GRAPH_HEIGHT -
+                  (ALERT_THRESHOLD / graphMaxValue) * GRAPH_HEIGHT
+                }
+                x2="100"
+                y2={
+                  GRAPH_HEIGHT -
+                  (ALERT_THRESHOLD / graphMaxValue) * GRAPH_HEIGHT
+                }
+                stroke="rgba(250,204,21,0.55)"
+                strokeWidth="0.6"
+                strokeDasharray="2 2"
+              />
+
               <path
                 d={graphPath}
                 fill="none"
