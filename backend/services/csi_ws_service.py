@@ -46,7 +46,7 @@ async def stream_alert(
         db: Session
 ) -> None:
     last_id = "$"
-    init_sent = False
+    alert_started = False
 
     while True:
         messages = await redis_async_client.xread(
@@ -62,12 +62,13 @@ async def stream_alert(
             for message_id, fields in stream_messages:
                 last_id = message_id
 
-                if fields["is_anomaly"] != "true":
+                risk_score = float(fields["risk_score"])
+                is_anomaly = str(fields["is_anomaly"]).lower() == "true"
+
+                if not alert_started and not is_anomaly:
                     continue
 
-                risk_score = float(fields["risk_score"])
-
-                if not init_sent:
+                if not alert_started and is_anomaly:
                     bed = db.query(Bed).filter(
                         Bed.node_id == fields["node_id"]
                     ).first()
@@ -97,11 +98,11 @@ async def stream_alert(
                         ).model_dump()
                     )
 
-                    init_sent = True
+                    alert_started = True
+                    continue
 
-                else:
-                    await ws.send_json(
-                        AlertRiskScoreResponse(
-                            risk_score=risk_score,
-                        ).model_dump()
-                    )
+                await ws.send_json(
+                    AlertRiskScoreResponse(
+                        risk_score=risk_score,
+                    ).model_dump()
+                )
