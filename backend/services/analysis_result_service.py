@@ -3,10 +3,10 @@ import logging
 
 from redis.exceptions import RedisError
 
-from backend.entities import Bed
-from backend.exceptions.custom_exception import BedNotFoundByNodeException
 from backend.config.redis import redis_client
 from backend.config.redis_streams import CSI_ANALYSIS_NAME
+from backend.entities import AnalysisResult, Bed
+from backend.exceptions.custom_exception import BedNotFoundByNodeException
 from backend.repositories.analysis_result_repository import save_analysis_result
 from backend.utils.fernet_crypto import encrypt_bytes
 from backend.utils.gorilla_compressor import compress_risk_scores
@@ -29,10 +29,10 @@ class AnalysisResultRedisSaveException(Exception):
 
 def save_analysis_result_db(
     db: Session,
-    fields: dict,
+    fields: dict[str, object],
     risk_scores: list[float] | None = None,
     secure_log: bytes | None = None,
-):
+) -> AnalysisResult:
     node_id = str(fields["node_id"])
 
     bed = db.query(Bed).filter(Bed.node_id == node_id).first()
@@ -69,7 +69,7 @@ def save_analysis_result_db(
     return analysis_result
 
 
-def save_analysis_result_redis(fields: dict) -> str:
+def save_analysis_result_redis(fields: dict[str, object]) -> str:
     node_id = str(fields["node_id"])
     seq_num = int(fields["seq_num"])
     label = str(fields["label"])
@@ -81,7 +81,8 @@ def save_analysis_result_redis(fields: dict) -> str:
 
     try:
         message_id = redis_client.xadd(
-            CSI_ANALYSIS_NAME,{
+            CSI_ANALYSIS_NAME,
+            {
                 "node_id": node_id,
                 "seq_num": seq_num,
                 "label": label,
