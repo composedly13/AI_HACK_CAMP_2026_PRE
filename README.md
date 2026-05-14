@@ -59,18 +59,25 @@ cd ~/csi
 
 AI 요약 기능에 필요합니다. 저장소에 포함되지 않으므로 직접 다운로드해야 합니다.
 
-| 라즈베리파이 RAM | 권장 모델 | 용량 |
-|-----------------|-----------|------|
-| 4GB | Bllossom-3B Q4_K_M | ~2GB |
-| 8GB | Bllossom-8B Q4_K_M | ~5GB |
+| 모델 | 제조사 | 용량 | 비고 |
+|------|--------|------|------|
+| EXAONE 3.5 2.4B Q4_K_M | LG AI Research | ~1.7GB | **권장** — 한국어 특화, 라즈베리파이 최적화 |
 
 ```bash
-# 다운로드 후 models/ 폴더에 배치
-cp <다운로드_경로>/bllossom.gguf ~/csi/ai/models/sllm_model.gguf
+# Hugging Face CLI로 다운로드
+pip install huggingface_hub --break-system-packages
+huggingface-cli download \
+  bartowski/EXAONE-3.5-2.4B-Instruct-GGUF \
+  EXAONE-3.5-2.4B-Instruct-Q4_K_M.gguf \
+  --local-dir ~/AI_HACK_CAMP_2026/ai/models/ \
+  --local-dir-use-symlinks False
 
-# 확인 (3개 파일이 모두 있어야 합니다)
-ls ~/csi/ai/models/
-# activity_cnn_int8.tflite  vital_apnea_int8.tflite  sllm_model.gguf
+mv ~/AI_HACK_CAMP_2026/ai/models/EXAONE-3.5-2.4B-Instruct-Q4_K_M.gguf \
+   ~/AI_HACK_CAMP_2026/ai/models/sllm_model.gguf
+
+# 확인 (2개 파일이 모두 있어야 합니다)
+ls ~/AI_HACK_CAMP_2026/ai/models/
+# activity_cnn_int8.tflite  sllm_model.gguf
 ```
 
 ### 4. 환경 변수 설정
