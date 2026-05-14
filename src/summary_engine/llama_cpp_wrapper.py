@@ -27,7 +27,7 @@ def _get_llm(model_path: str):
         _llm_instance = Llama(
             model_path=str(path),
             n_threads=4,
-            n_ctx=1024,
+            n_ctx=256,   # 짧은 프롬프트+응답에 맞게 축소 → 로드 속도 개선
             verbose=False,
         )
         _llm_model_path = model_path
@@ -41,15 +41,12 @@ def generate_summary(model_path: str, prompt: str) -> str:
         messages=[
             {
                 "role": "system",
-                "content": (
-                    "당신은 병원 환자 모니터링 시스템의 AI 분석 보조입니다. "
-                    "CSI 센서 데이터를 기반으로 환자 상태를 한국어로 간결하게 요약합니다."
-                ),
+                "content": "당신은 병원 환자 모니터링 AI입니다. 한 문장으로만 답하십시오.",
             },
             {"role": "user", "content": prompt},
         ],
-        max_tokens=200,
-        temperature=0.2,
+        max_tokens=80,   # 한 문장 = 60~80 tokens
+        temperature=0.1,
     )
     try:
         return response["choices"][0]["message"]["content"].strip()

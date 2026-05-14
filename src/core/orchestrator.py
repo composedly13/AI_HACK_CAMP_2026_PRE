@@ -1,7 +1,8 @@
 import time
 import json
 from activity_engine import CSIActivityEngine
-from summary_engine import generate_summary, SUMMARY_PROMPT
+from summary_engine import generate_summary
+from summary_engine.prompt_template import build_summary_prompt
 from .risk_scoring import calculate_risk_score
 
 class Orchestrator:
@@ -45,14 +46,7 @@ class Orchestrator:
         }
 
         if payload["is_anomaly"]:
-            prompt = SUMMARY_PROMPT.format(
-                is_anomaly=payload["is_anomaly"],
-                node_id=payload["node_id"],
-                label=payload["label"],
-                accuracy=payload["cnn_score"],
-                risk_score=payload["risk_score"],
-                energy=payload["energy"],
-            )
+            prompt = build_summary_prompt(**payload)
             payload["sllm_summary"] = generate_summary(self.llm_model_path, prompt)
 
         return payload
