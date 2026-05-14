@@ -3,8 +3,8 @@ import {
   FiActivity,
   FiClipboard,
   FiFileText,
-  FiUsers,
   FiPlus,
+  FiSettings,
   FiLock,
 } from "react-icons/fi";
 import { FaPills } from "react-icons/fa";
@@ -53,24 +53,6 @@ const Sidebar = ({ onOpenLogs, logCount }: SidebarProps) => {
               href="#"
               className="flex items-center gap-3 px-3 py-3 text-gray-400 hover:text-white hover:bg-gray-800/50 rounded-xl transition"
             >
-              <FiUsers size={18} />
-              <span className="text-sm">환자 목록</span>
-            </a>
-          </li>
-          <li>
-            <a
-              href="#"
-              className="flex items-center gap-3 px-3 py-3 text-gray-400 hover:text-white hover:bg-gray-800/50 rounded-xl transition"
-            >
-              <FiActivity size={18} />
-              <span className="text-sm">생체 신호 알림</span>
-            </a>
-          </li>
-          <li>
-            <a
-              href="#"
-              className="flex items-center gap-3 px-3 py-3 text-gray-400 hover:text-white hover:bg-gray-800/50 rounded-xl transition"
-            >
               <FiClipboard size={18} />
               <span className="text-sm">진료 기록</span>
             </a>
@@ -94,6 +76,24 @@ const Sidebar = ({ onOpenLogs, logCount }: SidebarProps) => {
             >
               <FiFileText size={18} />
               <span className="text-sm">간호 일지</span>
+            </a>
+          </li>
+          <li>
+            <a
+              href="#"
+              className="flex items-center gap-3 px-3 py-3 text-gray-400 hover:text-white hover:bg-gray-800/50 rounded-xl transition"
+            >
+              <FiActivity size={18} />
+              <span className="text-sm">센서 관리</span>
+            </a>
+          </li>
+          <li>
+            <a
+              href="#"
+              className="flex items-center gap-3 px-3 py-3 text-gray-400 hover:text-white hover:bg-gray-800/50 rounded-xl transition"
+            >
+              <FiSettings size={18} />
+              <span className="text-sm">환경설정</span>
             </a>
           </li>
         </ul>
