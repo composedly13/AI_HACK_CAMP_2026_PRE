@@ -3,6 +3,7 @@ import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import StatsOverview from "./components/StatsOverview";
 import BedCard from "./components/BedCard";
+import AlertPopup, { type AlertData } from "./components/AlertPopup"; // 🚨 알람 팝업 추가
 
 export interface BedData {
   id?: number;
@@ -26,6 +27,46 @@ function App() {
     age: 0,
     disease: "",
   });
+
+  // 🚨 새롭게 추가된 상태: 알람 팝업 데이터를 저장하는 곳
+  const [alertData, setAlertData] = useState<AlertData | null>(null);
+
+  // 🚀 전체 알람 관제용 웹소켓 연결 (App이 처음 켜질 때 딱 한 번 실행)
+  useEffect(() => {
+    const alertWs = new WebSocket("ws://localhost:8000/ws/alert");
+
+    alertWs.onopen = () => console.log("🚨 전체 알람 웹소켓 연결됨!");
+
+    alertWs.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        console.log("알람 수신:", data);
+
+        // risk_score가 0.7 이상이거나, INIT_ALERT 타입일 때 팝업 띄우기
+        if (data.risk_score >= 0.7 || data.type === "INIT_ALERT") {
+          setAlertData({
+            bed_id: data.bed_id || "알 수 없음",
+            nickname: data.nickname || "환자",
+            label: data.label || "위험 감지",
+            cnn_timestamp: data.cnn_timestamp
+              ? new Date(data.cnn_timestamp).toLocaleTimeString()
+              : new Date().toLocaleTimeString(),
+            sllm_summary:
+              data.sllm_summary && data.sllm_summary !== "none"
+                ? data.sllm_summary
+                : "위험 점수가 0.7을 초과했습니다!",
+            risk_score: data.risk_score || 0.99,
+          });
+        }
+      } catch (e) {
+        console.error("알람 데이터 파싱 에러:", e);
+      }
+    };
+
+    return () => {
+      alertWs.close();
+    };
+  }, []);
 
   // 침대 목록 불러오기
   const fetchBeds = useCallback(async () => {
@@ -58,12 +99,10 @@ function App() {
     return () => clearTimeout(timer);
   }, [fetchBeds]);
 
-  // 🚀 침대 등록 처리 (에러 원인 파악 기능 추가!)
+  // 🚀 침대 등록 처리
   const handleAddBedSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      console.log("백엔드로 보내는 데이터:", newBed); // 디버깅용
-
       const response = await fetch("http://localhost:8000/beds", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -73,7 +112,7 @@ function App() {
       if (response.ok) {
         alert("🎉 성공적으로 등록되었습니다!");
         setIsModalOpen(false);
-        fetchBeds(); // 등록 후 최신화
+        fetchBeds();
         setNewBed({
           bed_id: "",
           node_id: "",
@@ -82,24 +121,22 @@ function App() {
           disease: "",
         });
       } else {
-        // 🚨 백엔드가 거절했을 때 (예: 422 에러, 500 에러)
         const errorData = await response.json().catch(() => ({}));
-        console.error("백엔드 거절 응답:", errorData);
-        alert(
-          `❌ 등록 실패! (상태 코드: ${response.status})\n\n백엔드 콘솔 창을 확인하거나 F12를 눌러 상세 에러를 확인하세요.\n이유: ${JSON.stringify(errorData)}`,
-        );
+        alert(`❌ 등록 실패! (상태 코드: ${response.status})`);
       }
     } catch (error) {
-      // 🚨 서버와 아예 연결이 안 될 때 (CORS 에러 등)
-      console.error("네트워크/CORS 에러:", error);
-      alert(
-        "❌ 서버와 연결할 수 없습니다!\n\n1. 백엔드 서버가 켜져 있는지 확인\n2. 백엔드 팀원에게 '혹시 CORS 설정 열어뒀어?' 라고 물어보세요!",
-      );
+      console.error(error);
+      alert("❌ 서버와 연결할 수 없습니다!");
     }
   };
 
   return (
-    <div className="flex min-h-screen bg-[#0B0E14] text-white font-sans">
+    <div className="flex min-h-screen bg-[#0B0E14] text-white font-sans relative">
+      {/* 🚨 알람 데이터가 있으면 화면 최상단에 팝업 렌더링! */}
+      {alertData && (
+        <AlertPopup data={alertData} onClose={() => setAlertData(null)} />
+      )}
+
       <Sidebar />
 
       <div className="flex-1 flex flex-col overflow-hidden">
