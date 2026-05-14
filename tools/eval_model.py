@@ -11,8 +11,10 @@ import numpy as np
 
 DATASET_DIR = os.path.join(os.path.dirname(__file__), "..", "dataset")
 MODEL_PATH  = os.path.join(os.path.dirname(__file__), "..", "models", "activity_cnn_int8.tflite")
-WINDOW_SIZE = 20
-NORM_SCALE  = 20.0
+WINDOW_SIZE   = 20
+N_SUBCARRIERS = 64
+NORM_SCALE    = 20.0
+DOPPLER_SCALE = 5.0
 LABELS      = ["NORMAL", "MOVE", "FALL"]
 LABEL_MAP   = {l: i for i, l in enumerate(LABELS)}
 
@@ -43,8 +45,12 @@ def predict(interp, window: np.ndarray) -> tuple[int, float]:
     in_det  = interp.get_input_details()[0]
     out_det = interp.get_output_details()[0]
 
-    norm = np.clip(window / NORM_SCALE, 0.0, 1.0).astype(np.float32)
-    inp  = np.expand_dims(np.expand_dims(norm, axis=0), axis=-1)
+    amp     = np.clip(window / NORM_SCALE, 0.0, 1.0)
+    diff    = np.diff(window, axis=0)
+    doppler = np.vstack([np.zeros((1, N_SUBCARRIERS), dtype=np.float32), diff])
+    doppler = np.clip(doppler / DOPPLER_SCALE, -1.0, 1.0)
+    tensor  = np.stack([amp, doppler], axis=-1).astype(np.float32)  # (20, 64, 2)
+    inp     = np.expand_dims(tensor, axis=0)                         # (1, 20, 64, 2)
 
     if in_det["dtype"] == np.int8:
         sc, zp = in_det.get("quantization", (1.0, 0))

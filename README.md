@@ -1,6 +1,6 @@
 # AI Worker — CSI 기반 실시간 이상 감지 엔진
 
-ESP32 센서가 수집한 Wi-Fi CSI 신호를 분석해 낙상·움직임·정상 수면을 분류하고,  
+ESP32 센서가 수집한 Wi-Fi CSI 신호를 분석해 침대 이탈·움직임·정상 수면을 분류하고,  
 이상 감지 시 sLLM이 자동으로 현황 요약을 생성합니다.
 
 ---
@@ -11,7 +11,7 @@ ESP32 센서가 수집한 Wi-Fi CSI 신호를 분석해 낙상·움직임·정�
 ESP32 → [백엔드] → csi_log_stream → [AI Worker] → csi_analysis_stream → [sllm-worker] → DB
 ```
 
-AI Worker는 Redis `csi_log_stream`을 실시간 구독하며, 20개 샘플(1초치)이 쌓일 때마다 추론을 실행합니다.
+AI Worker는 Redis `csi_log_stream`을 실시간 구독하며, 20개 샘플이 쌓일 때마다 CNN+LSTM 추론을 실행합니다.
 
 ---
 
@@ -22,8 +22,7 @@ ai/
 ├── Dockerfile                       # 라즈베리파이 ARM64 배포용
 ├── requirements.txt
 ├── models/
-│   ├── activity_cnn_int8.tflite     # 활동 분류 CNN (저장소 포함)
-│   ├── vital_apnea_int8.tflite      # 무호흡 감지 CNN (저장소 포함)
+│   ├── activity_cnn_int8.tflite     # 활동 분류 CNN+LSTM (저장소 포함)
 │   └── sllm_model.gguf              # sLLM 모델 ← 별도 다운로드 필요
 ├── src/
 │   ├── worker.py                    # 메인 실행 파일 (Redis 데몬)
@@ -33,36 +32,122 @@ ai/
 │   │   └── risk_scoring.py          # 위험도 산출 로직
 │   ├── activity_engine/
 │   │   ├── model_engine.py          # TFLite 추론
-│   │   └── preprocessing.py         # 20샘플 윈도우 전처리
+│   │   └── preprocessing.py         # 20샘플 슬라이딩 윈도우 전처리
 │   └── summary_engine/
 │       └── llama_cpp_wrapper.py     # sLLM 호출 래퍼
 └── tools/
-    └── data_collector.py            # 현장 학습 데이터 수집기
+    ├── data_collector.py            # 현장 학습 데이터 수집기
+    ├── train.py                     # CNN+LSTM 학습 및 TFLite 변환
+    └── eval_model.py                # 클래스별 정확도 평가
 ```
+
+---
+
+## 모델 구조
+
+### 1. 활동 분류 모델 — CNN + LSTM
+
+```
+입력: (1, 20, 64, 2)
+       │   │   │  └── 채널: amplitude + Doppler
+       │   │   └───── 서브캐리어 수: 64
+       │   └───────── 시간 프레임 수: 20
+       └───────────── 배치 크기
+```
+
+| 레이어 | 출력 형태 | 설명 |
+|--------|-----------|------|
+| TimeDistributed Conv1D(32, 5) | (20, 64, 32) | 프레임별 공간 특징 추출 |
+| TimeDistributed MaxPooling1D(4) | (20, 16, 32) | 다운샘플링 |
+| TimeDistributed Conv1D(64, 3) | (20, 16, 64) | 고수준 특징 추출 |
+| TimeDistributed GlobalAvgPool | (20, 64) | 프레임별 압축 |
+| LSTM(64) | (64) | 20프레임 시계열 패턴 학습 |
+| Dense(64) + Dropout(0.4) | (64) | — |
+| Dense(3, softmax) | (3) | 클래스 확률 출력 |
+
+**파라미터 수**: 43,939개 (171 KB)  
+**배포 포맷**: TFLite INT8 양자화 → `activity_cnn_int8.tflite` (약 254 KB)
+
+#### 전처리 — 2채널 구성
+
+```python
+# 채널 0: 진폭 (amplitude)
+amp = clip(raw_csi / 20.0, 0.0, 1.0)
+
+# 채널 1: 도플러 (시간 미분)
+doppler = clip(diff(raw_csi, axis=time) / 5.0, -1.0, 1.0)
+
+input = stack([amp, doppler], axis=-1)  # (20, 64, 2)
+```
+
+#### 분류 클래스
+
+| 클래스 | 설명 | 위험 기본 점수 |
+|--------|------|---------------|
+| `NORMAL` | 침대에 누워 정지 | 20점 |
+| `MOVE` | 침대 위 뒤척임·움직임 | 65점 |
+| `FALL` | 침대 이탈 | 85점 |
+
+위험 점수 = `기본점수 × CNN 신뢰도 + 에너지 보정(최대 15점)`  
+임계치 **43점** 초과 시 이상 감지(`is_anomaly=true`)
+
+---
+
+### 2. 요약 생성 모델 — sLLM
+
+이상 감지 시 자연어 설명을 생성합니다.
+
+| 항목 | 내용 |
+|------|------|
+| 모델 | **EXAONE 3.5 2.4B Instruct** |
+| 제조사 | LG AI Research |
+| 포맷 | GGUF Q4_K_M (4비트 양자화) |
+| 파일명 | `sllm_model.gguf` |
+| 용량 | 약 1.7 GB |
+| 선택 이유 | 한국어 특화, 라즈베리파이 ARM64에서 가장 빠른 추론 |
+
+**다운로드:**
+```bash
+pip install huggingface_hub --break-system-packages
+huggingface-cli download \
+  bartowski/EXAONE-3.5-2.4B-Instruct-GGUF \
+  EXAONE-3.5-2.4B-Instruct-Q4_K_M.gguf \
+  --local-dir models/ \
+  --local-dir-use-symlinks False
+
+mv models/EXAONE-3.5-2.4B-Instruct-Q4_K_M.gguf models/sllm_model.gguf
+```
+
+---
+
+## 추론 파이프라인
+
+```
+csi_log_stream
+      │
+      ▼
+ [CNN 루프 — 메인 스레드]
+  ① Redis xread (block 5s)
+  ② 전처리: raw_csi → (1,20,64,2)
+  ③ TFLite INT8 추론
+  ④ 위험도 계산 → is_anomaly 판정
+  ⑤ csi_analysis_stream xadd
+      │
+      ▼
+ [LLM 스레드 — 데몬]
+  ① csi_analysis_stream 모니터링
+  ② is_anomaly == true 인 경우만
+  ③ EXAONE 추론 (10~30s)
+  ④ sllm_summary → csi_analysis_stream xadd
+```
+
+CNN 루프와 LLM 추론은 별도 스레드로 분리되어 CNN 실시간성을 보장합니다.
 
 ---
 
 ## 사전 준비
 
-### 1. sLLM 모델 다운로드
-
-저장소에 포함되지 않으므로 직접 다운로드 후 `models/` 에 배치해야 합니다.
-
-| 환경 | 권장 모델 | 용량 |
-|------|-----------|------|
-| RAM 4GB | Bllossom-3B Q4_K_M | ~2GB |
-| RAM 8GB | Bllossom-8B Q4_K_M | ~5GB |
-
-```bash
-# 다운로드 후 복사
-cp <다운로드_경로>/bllossom.gguf models/sllm_model.gguf
-
-# 확인
-ls models/
-# activity_cnn_int8.tflite  vital_apnea_int8.tflite  sllm_model.gguf
-```
-
-### 2. 환경 변수 (기본값으로 동작, 필요 시 수정)
+### 환경 변수 (기본값으로 동작, 필요 시 수정)
 
 | 변수 | 기본값 | 설명 |
 |------|--------|------|
@@ -84,77 +169,34 @@ docker run --network host \
   csi-ai-worker
 ```
 
-> **배포 환경에서는 `deploy` 브랜치의 `docker-compose`를 사용하세요.**  
-> 위 명령은 단독 테스트용입니다.
+> **배포 환경에서는 `deploy` 브랜치의 `docker-compose`를 사용하세요.**
 
 ### 직접 실행 (로컬 테스트)
 
 ```bash
-# 의존성 설치 (Linux/Mac 권장, Windows는 tflite-runtime 미지원)
 pip install -r requirements.txt
-
-# Redis가 실행 중인 상태에서
 python src/worker.py
 ```
 
 ---
 
-## 로컬 추론 테스트
-
-연결 없이 모델 출력만 확인하고 싶을 때 사용합니다.
+## 데이터 수집 및 재학습
 
 ```bash
-python src/test_local.py
+# 데이터 수집 (도커 실행 중 상태에서)
+python tools/data_collector.py --label NORMAL --duration 120
+python tools/data_collector.py --label MOVE   --duration 60
+python tools/data_collector.py --label FALL   --duration 8
+
+# 재학습 (Windows / GPU 환경 권장)
+python tools/train.py
+
+# 클래스별 정확도 평가
+python tools/eval_model.py
 ```
 
----
-
-## 현장 데이터 수집
-
-대회장 설치 후 환경에 맞는 학습 데이터를 수집할 때 사용합니다.
-
-```bash
-# 정상 수면 300초 수집
-python tools/data_collector.py --label NORMAL --duration 300
-
-# 움직임 데이터 60초 수집
-python tools/data_collector.py --label MOVE --duration 60
-
-# 낙상 데이터 10초 수집 (팀원 시연)
-python tools/data_collector.py --label FALL --duration 10
-```
-
-수집된 데이터는 JSON 파일로 저장되어 모델 재학습에 사용할 수 있습니다.
-
----
-
-## 추론 파이프라인 상세
-
-```
-Redis 수신 → JSON 파싱 → 전처리 → CNN 추론 → 위험도 계산 → Redis 저장
-```
-
-### 전처리 (`activity_engine/preprocessing.py`)
-- 64차원 CSI 진폭 벡터를 버퍼에 누적
-- **20개 샘플(1초치)** 이 모이면 윈도우 생성
-- 에너지 = `mean(abs(window))` (진폭 원본 기준, 스케일 20.0)
-- 정규화 = `clip(window / 20.0, 0.0, 1.0)` → 모델 입력 shape: `(1, 20, 64, 1)`
-
-### CNN 추론 (`activity_engine/model_engine.py`)
-- INT8 양자화 TFLite 모델 사용 (엣지 최적화)
-- 출력 3개 클래스: `NORMAL` / `MOVE` / `FALL`
-- Softmax 후 최고 확률 클래스 선택
-
-### 위험도 계산 (`core/risk_scoring.py`)
-
-| 라벨 | 확신도 가중치 | 에너지 가중치 | 보너스 |
-|------|:---:|:---:|:---:|
-| NORMAL | 70% | 30% | 0 |
-| MOVE | 72% | 28% | +3 |
-| FALL | 75% | 25% | +10 |
-
-- `risk_score = (accuracy × 가중치) + (정규화_에너지 × 가중치) + 보너스`
-- `is_anomaly = risk_score > 65.0`
+> 현장 환경이 바뀌면 반드시 해당 환경에서 데이터를 다시 수집하고 재학습하세요.  
+> CSI 패턴은 센서 위치·공간 구조에 따라 크게 달라집니다.
 
 ---
 
@@ -167,8 +209,6 @@ Redis 수신 → JSON 파싱 → 전처리 → CNN 추론 → 위험도 계산 �
 | `node_id` | String | ESP32 기기 ID (예: `NODE_001`) |
 | `seq_num` | Integer | 패킷 순번 |
 | `csi_matrix` | JSON String | 64개 float 배열 (진폭 0~150) |
-| `rssi` | Integer | 수신 신호 강도 (dBm) |
-| `detected_at` | Integer | 센서 측 Unix timestamp (초) |
 
 ### 출력 — `csi_analysis_stream`
 
@@ -177,7 +217,7 @@ Redis 수신 → JSON 파싱 → 전처리 → CNN 추론 → 위험도 계산 �
 | `node_id` | String | 기기 ID |
 | `seq_num` | Integer | 패킷 순번 |
 | `label` | String | `NORMAL` / `MOVE` / `FALL` |
-| `cnn_score` | Float | CNN 확신도 (0~1) |
+| `cnn_score` | Float | CNN 신뢰도 (0~1) |
 | `energy` | Float | CSI 활동량 수치 |
 | `is_anomaly` | String | `"true"` / `"false"` |
 | `cnn_timestamp` | Integer | AI 분석 완료 시각 (Unix ms) |
