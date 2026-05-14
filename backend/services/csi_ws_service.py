@@ -45,7 +45,7 @@ async def stream_risk_score(
 
                 try:
                     stream_node_id = str(fields["node_id"])
-                    risk_score = float(fields["risk_score"])
+                    risk_score = float(fields["risk_score"]) / 100.0
                 except (KeyError, TypeError, ValueError):
                     logger.exception(
                         "실시간 위험도 메시지 파싱에 실패했습니다. message_id=%s fields=%s",
@@ -88,7 +88,7 @@ async def stream_alert(
                 last_id = message_id
 
                 try:
-                    risk_score = float(fields["risk_score"])
+                    risk_score = float(fields["risk_score"]) / 100.0
                     is_anomaly = str(fields["is_anomaly"]).lower() == "true"
                     stream_node_id = str(fields["node_id"])
                     label = str(fields["label"])
@@ -102,6 +102,10 @@ async def stream_alert(
                     continue
 
                 if not alert_started and not is_anomaly:
+                    continue
+
+                if alert_started and not is_anomaly:
+                    alert_started = False
                     continue
 
                 if not alert_started and is_anomaly:
