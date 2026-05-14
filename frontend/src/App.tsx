@@ -28,10 +28,10 @@ function App() {
     disease: "",
   });
 
-  // 🚨 새롭게 추가된 상태: 알람 팝업 데이터를 저장하는 곳
+  // 알람 팝업 데이터를 저장하는 곳
   const [alertData, setAlertData] = useState<AlertData | null>(null);
 
-  // 🚀 전체 알람 관제용 웹소켓 연결 (App이 처음 켜질 때 딱 한 번 실행)
+  // 전체 알람 관제용 웹소켓 연결 (App이 처음 켜질 때 딱 한 번 실행)
   useEffect(() => {
     const alertWs = new WebSocket("ws://localhost:8000/ws/alert");
 
@@ -132,7 +132,7 @@ function App() {
 
   return (
     <div className="flex min-h-screen bg-[#0B0E14] text-white font-sans relative">
-      {/* 🚨 알람 데이터가 있으면 화면 최상단에 팝업 렌더링! */}
+      {/* 알람 데이터가 있으면 화면 최상단에 팝업 렌더링 */}
       {alertData && (
         <AlertPopup data={alertData} onClose={() => setAlertData(null)} />
       )}
