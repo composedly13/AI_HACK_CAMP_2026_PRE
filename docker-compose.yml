@@ -55,6 +55,7 @@ services:
       - .:/app
 
   frontend:
+    container_name: csi-react-server
     build:
       context: ./frontend
     ports:
