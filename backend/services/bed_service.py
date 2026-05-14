@@ -1,8 +1,13 @@
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.entities.bed import Bed
-from backend.exceptions.custom_exception import DuplicateBedException
+from backend.exceptions.custom_exception import (
+    BedCreateException,
+    BedQueryException,
+    DuplicateBedException,
+)
 from backend.schemas.request.bed_request import BedCreateRequest
 
 
@@ -18,13 +23,26 @@ def create_bed(request: BedCreateRequest, db: Session) -> None:
     try:
         db.add(bed)
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
-        raise DuplicateBedException(request.bed_id)
+        error_text = str(exc.orig).lower() if exc.orig is not None else str(exc).lower()
 
-def get_beds(db: Session):
-    beds = db.query(Bed).all()
+        if "beds.bed_id" in error_text:
+            raise DuplicateBedException("bed_id", request.bed_id) from exc
 
-    return {
-            "beds": beds
-    }
+        if "beds.node_id" in error_text:
+            raise DuplicateBedException("node_id", request.node_id) from exc
+
+        raise DuplicateBedException("bed_id 또는 node_id", request.bed_id) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise BedCreateException() from exc
+
+
+def get_beds(db: Session) -> dict[str, list[Bed]]:
+    try:
+        beds = db.query(Bed).all()
+    except SQLAlchemyError as exc:
+        raise BedQueryException() from exc
+
+    return {"beds": beds}

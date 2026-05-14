@@ -43,6 +43,7 @@ services:
       DATABASE_URL: postgresql+psycopg2://${DB_USER:-user}:${DB_PASSWORD:-1234}@db:5432/${DB_NAME:-csi_db}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      FERNET_KEY: ${FERNET_KEY}
     depends_on:
       db:
         condition: service_healthy
@@ -62,6 +63,7 @@ services:
       DATABASE_URL: postgresql+psycopg2://${DB_USER:-user}:${DB_PASSWORD:-1234}@db:5432/${DB_NAME:-csi_db}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      FERNET_KEY: ${FERNET_KEY}
     depends_on:
       db:
         condition: service_healthy
