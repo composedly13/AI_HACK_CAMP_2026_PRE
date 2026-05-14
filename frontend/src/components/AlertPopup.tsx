@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { FiAlertOctagon, FiX } from "react-icons/fi";
 
-// 백엔드에서 날아올 알람 데이터 규격
 export interface AlertData {
   bed_id: string;
   nickname: string;
@@ -18,8 +17,11 @@ interface AlertPopupProps {
   onClose: () => void;
 }
 
-const clampScore = (score: number) => {
-  return Math.max(0, Math.min(1, score));
+const ALERT_THRESHOLD = 0.7;
+const GRAPH_HEIGHT = 40;
+
+const normalizeRiskScore = (score: number) => {
+  return Math.max(0, score);
 };
 
 const AlertPopup = ({
@@ -31,7 +33,6 @@ const AlertPopup = ({
   const audioContextRef = useRef<AudioContext | null>(null);
   const soundTimerRef = useRef<number | null>(null);
 
-  // 알람창이 열려 있는 동안 사이렌 소리 반복
   useEffect(() => {
     const AudioContextClass =
       window.AudioContext ||
@@ -58,14 +59,12 @@ const AlertPopup = ({
 
         oscillator.type = "sawtooth";
 
-        // 사이렌 핵심: 낮은음 → 높은음 → 낮은음으로 반복 이동
         oscillator.frequency.setValueAtTime(520, now);
         oscillator.frequency.linearRampToValueAtTime(1200, now + 0.45);
         oscillator.frequency.linearRampToValueAtTime(520, now + 0.9);
         oscillator.frequency.linearRampToValueAtTime(1200, now + 1.35);
         oscillator.frequency.linearRampToValueAtTime(520, now + 1.8);
 
-        // 볼륨 조절
         gainNode.gain.setValueAtTime(0.0001, now);
         gainNode.gain.exponentialRampToValueAtTime(0.18, now + 0.05);
         gainNode.gain.setValueAtTime(0.18, now + 1.7);
@@ -114,12 +113,23 @@ const AlertPopup = ({
     onClose();
   };
 
-  const latestScore = clampScore(data.risk_score);
+  const latestScore = normalizeRiskScore(data.risk_score);
 
   const visibleHistory = useMemo(() => {
-    const safeHistory = riskHistory.map(clampScore);
+    const safeHistory = riskHistory.map(normalizeRiskScore);
     return safeHistory.slice(-historySize);
   }, [riskHistory, historySize]);
+
+  const graphMaxValue = useMemo(() => {
+    const maxValue = Math.max(
+      1,
+      ALERT_THRESHOLD,
+      latestScore,
+      ...visibleHistory,
+    );
+
+    return maxValue;
+  }, [latestScore, visibleHistory]);
 
   const graphPath = useMemo(() => {
     if (visibleHistory.length === 0) {
@@ -127,26 +137,30 @@ const AlertPopup = ({
     }
 
     if (visibleHistory.length === 1) {
-      const y = 40 - visibleHistory[0] * 40;
+      const y =
+        GRAPH_HEIGHT - (visibleHistory[0] / graphMaxValue) * GRAPH_HEIGHT;
       return `M 0,${y} L 100,${y}`;
     }
 
     return visibleHistory
       .map((value, index) => {
         const x = (index / (visibleHistory.length - 1)) * 100;
-        const y = 40 - value * 40;
+        const y = GRAPH_HEIGHT - (value / graphMaxValue) * GRAPH_HEIGHT;
 
         return `${index === 0 ? "M" : "L"} ${x},${y}`;
       })
       .join(" ");
-  }, [visibleHistory]);
+  }, [visibleHistory, graphMaxValue]);
 
-  const latestPointY = 40 - latestScore * 40;
+  const latestPointY =
+    GRAPH_HEIGHT - (latestScore / graphMaxValue) * GRAPH_HEIGHT;
+
+  const thresholdY =
+    GRAPH_HEIGHT - (ALERT_THRESHOLD / graphMaxValue) * GRAPH_HEIGHT;
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center animate-in fade-in duration-300">
       <div className="bg-red-950 border-4 border-red-500 rounded-2xl p-6 md:p-8 max-w-lg w-full shadow-[0_0_50px_rgba(239,68,68,0.6)] relative">
-        {/* 닫기 버튼 */}
         <button
           onClick={handleClose}
           className="absolute top-4 right-4 text-red-300 hover:text-white transition"
@@ -154,18 +168,15 @@ const AlertPopup = ({
           <FiX size={28} />
         </button>
 
-        {/* 깜빡이는 경고 아이콘 */}
         <div className="flex justify-center mb-4 text-red-500 animate-pulse">
           <FiAlertOctagon size={64} />
         </div>
 
-        {/* 1. 환자 정보 */}
         <h1 className="text-3xl font-black text-white text-center mb-6">
           <span className="text-red-400">{data.bed_id}</span> {data.nickname}{" "}
           환자 위험합니다!
         </h1>
 
-        {/* 2. 상세 상태 및 시간 */}
         <div className="bg-black/40 rounded-lg p-4 mb-6 text-center text-gray-300 text-sm border border-red-500/30">
           <p>
             현재 상태: <span className="text-white font-bold">{"낙상"}</span>
@@ -176,14 +187,12 @@ const AlertPopup = ({
           </p>
         </div>
 
-        {/* 3. AI 분석 요약 내용 */}
         <div className="text-center mb-6">
           <p className="text-2xl font-bold text-yellow-300">
             🚨 {data.sllm_summary || "긴급 상황 발생"} 🚨
           </p>
         </div>
 
-        {/* 4. Risk Score + 그래프 */}
         <div className="bg-red-900/50 rounded-xl p-4 border border-red-500/50 mb-4">
           <div className="flex justify-between items-center mb-4">
             <span className="text-red-200 font-bold text-lg">
@@ -194,7 +203,6 @@ const AlertPopup = ({
             </span>
           </div>
 
-          {/* Risk Score 그래프 */}
           <div className="bg-black/40 rounded-lg p-3 border border-red-500/30">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs text-red-200 font-semibold">
@@ -207,43 +215,29 @@ const AlertPopup = ({
 
             <div className="h-24 w-full">
               <svg
-                viewBox="0 0 100 40"
+                viewBox={`0 0 100 ${GRAPH_HEIGHT}`}
                 className="w-full h-full"
                 preserveAspectRatio="none"
               >
-                {/* 위험 기준선 0.7 */}
                 <line
                   x1="0"
-                  y1={40 - 0.7 * 40}
+                  y1={thresholdY}
                   x2="100"
-                  y2={40 - 0.7 * 40}
+                  y2={thresholdY}
                   stroke="rgba(250,204,21,0.7)"
                   strokeWidth="0.8"
                   strokeDasharray="3 3"
                 />
 
-                {/* 중간 보조선 0.5 */}
                 <line
                   x1="0"
-                  y1={40 - 0.5 * 40}
+                  y1={GRAPH_HEIGHT}
                   x2="100"
-                  y2={40 - 0.5 * 40}
-                  stroke="rgba(255,255,255,0.12)"
-                  strokeWidth="0.7"
-                  strokeDasharray="2 4"
-                />
-
-                {/* 하단 기준선 */}
-                <line
-                  x1="0"
-                  y1="40"
-                  x2="100"
-                  y2="40"
+                  y2={GRAPH_HEIGHT}
                   stroke="rgba(255,255,255,0.15)"
                   strokeWidth="0.8"
                 />
 
-                {/* Risk Score 그래프 */}
                 <path
                   d={graphPath}
                   fill="none"
@@ -253,15 +247,16 @@ const AlertPopup = ({
                   strokeLinejoin="round"
                 />
 
-                {/* 최신 점 */}
                 <circle cx="100" cy={latestPointY} r="2.2" fill="#ffffff" />
               </svg>
             </div>
 
             <div className="flex justify-between text-[10px] text-gray-400 mt-1">
               <span>0.00</span>
-              <span className="text-yellow-300">위험 기준 0.70</span>
-              <span>1.00</span>
+              <span className="text-yellow-300">
+                위험 기준 {ALERT_THRESHOLD.toFixed(2)}
+              </span>
+              <span>Max {graphMaxValue.toFixed(2)}</span>
             </div>
           </div>
         </div>

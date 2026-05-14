@@ -83,8 +83,10 @@ const ALERT_THRESHOLD = 0.7;
 const ALERT_HISTORY_SIZE = 10;
 const ADMIN_PASSWORD = "admin";
 
-function clampScore(score: number) {
-  return Math.max(0, Math.min(1, score));
+// 1 이상도 허용.
+// 음수만 0으로 보정.
+function normalizeRiskScore(score: number) {
+  return Math.max(0, score);
 }
 
 function formatSignalTime(timestamp?: number | string) {
@@ -135,7 +137,7 @@ function App() {
   const lastAlertInfoRef = useRef<AlertData | null>(null);
 
   const pushAlertRiskScore = useCallback((score: number) => {
-    const safeScore = clampScore(score);
+    const safeScore = normalizeRiskScore(score);
 
     setAlertRiskHistory((prev) => {
       const nextHistory = [...prev, safeScore];
@@ -150,7 +152,7 @@ function App() {
         return;
       }
 
-      const safeScore = clampScore(riskScore);
+      const safeScore = normalizeRiskScore(riskScore);
 
       if (safeScore < ALERT_THRESHOLD) {
         return;
@@ -253,7 +255,7 @@ function App() {
 
         pushAlertRiskScore(riskScore);
 
-        const safeRiskScore = clampScore(riskScore);
+        const safeRiskScore = normalizeRiskScore(riskScore);
         const isDanger = safeRiskScore >= ALERT_THRESHOLD;
 
         if (isFullAlertMessage(data)) {
