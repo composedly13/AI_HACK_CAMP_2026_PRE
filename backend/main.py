@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from backend.controllers.bed_controller import bed_router
 from backend.controllers.csi_controller import csi_router
@@ -9,6 +10,14 @@ from backend.config.redis_streams import CSI_LOG_NAME
 from backend.exceptions.global_handler import register_exception_handlers
 
 app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 redis_client.delete(CSI_LOG_NAME)
 
