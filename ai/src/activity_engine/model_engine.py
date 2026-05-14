@@ -53,15 +53,10 @@ class CSIActivityEngine:
             return prob, label
 
         LABELS = ["NORMAL", "MOVE", "FALL"]
-        CONFIDENCE_THRESHOLD = 0.55
         if output.ndim == 1 and output.shape[0] == len(LABELS):
             probabilities = _softmax(output)
             best_index = int(np.argmax(probabilities))
-            best_prob = float(probabilities[best_index])
-            # 낮은 confidence는 NORMAL로 처리 (배포 환경 도메인 차이 보정)
-            if best_prob < CONFIDENCE_THRESHOLD:
-                return best_prob, "NORMAL"
-            return best_prob, LABELS[best_index]
+            return float(probabilities[best_index]), LABELS[best_index]
 
         raise ValueError("예상치 못한 모델 출력 형식입니다.")
 
