@@ -33,10 +33,5 @@ app.include_router(ws_router)
 
 
 @app.get("/")
-<<<<<<< HEAD
-def health():
-    return {"message": "Hello World"}
-=======
 def health() -> dict[str, str]:
     return {"message": "Hello World"}
->>>>>>> develop
