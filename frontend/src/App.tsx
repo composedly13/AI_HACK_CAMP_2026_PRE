@@ -31,7 +31,7 @@ function App() {
   const fetchBeds = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      const response = await fetch("http://localhost:8000/api/beds");
+      const response = await fetch("http://localhost:8000/beds");
       if (response.ok) {
         const data = await response.json();
         const bedList = Array.isArray(data) ? data : data.beds || [];
@@ -64,7 +64,7 @@ function App() {
     try {
       console.log("백엔드로 보내는 데이터:", newBed); // 디버깅용
 
-      const response = await fetch("http://localhost:8000/api/beds", {
+      const response = await fetch("http://localhost:8000/beds", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(newBed),
