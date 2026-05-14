@@ -1,8 +1,9 @@
 import asyncio
-from fastapi import APIRouter, WebSocket
-from starlette.websockets import WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, Depends, WebSocketDisconnect
+from sqlalchemy.orm import Session
 
-from backend.services.csi_ws_service import stream_risk_score
+from backend.config.database import get_db
+from backend.services.csi_ws_service import stream_risk_score, stream_alert
 
 wb_router = APIRouter()
 
@@ -29,13 +30,14 @@ async def ws_csi_risk_score_api(
     except WebSocketDisconnect:
         print(f"websocket disconnected: node_id={node_id}")
 
-# @wb_router.websocket("/ws/alert}")
-# async def ws_alert_api(
-#         ws: WebSocket,
-# ):
-#     await ws.accept()
-#
-#     try:
-#         await stream_alert(ws)
-#     except WebSocketDisconnect:
-#         print(f"websocket disconnected")
+@wb_router.websocket("/ws/alert")
+async def ws_alert_api(
+        ws: WebSocket,
+        db: Session = Depends(get_db),
+):
+    await ws.accept()
+
+    try:
+        await stream_alert(ws, db)
+    except WebSocketDisconnect:
+        print(f"websocket disconnected: /ws/alert")
