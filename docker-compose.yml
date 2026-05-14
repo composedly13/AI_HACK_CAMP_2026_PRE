@@ -97,6 +97,17 @@ services:
       redis:
         condition: service_healthy
 
+  # ── 모니터링 프론트엔드 ──────────────────────────────────────────────────────
+  # 노트북에서 http://<Pi_IP>:5173 으로 접속
+  frontend:
+    build:
+      context: ./frontend
+    restart: always
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
 volumes:
   db_data:
   redis_data:
