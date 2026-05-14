@@ -6,7 +6,11 @@ from redis.exceptions import RedisError
 from backend.config.redis import redis_client
 from backend.config.redis_streams import CSI_LOG_NAME
 from backend.exceptions.custom_exception import (
+    CsiPacketParseException,
     CsiLogSaveException,
+    EmptyRequestBodyException,
+    InvalidCsiNodeIdException,
+    InvalidCsiPacketEncodingException,
     InvalidCsiPacketHeaderException,
     InvalidCsiPacketSizeException,
 )
@@ -18,7 +22,10 @@ PACKET_FORMAT = "<4s8sIIi64f"
 
 
 def process_csi_raw_data(body: bytes) -> CsiRawResponse:
-    header_tag, node_id, detected_at, seq_num, rssi, csi_data = parse_csi_packet(body)
+    if not body:
+        raise EmptyRequestBodyException()
+
+    _, node_id, detected_at, seq_num, rssi, csi_data = parse_csi_packet(body)
 
     save_csi_log_to_redis(
         node_id=node_id,
@@ -35,20 +42,36 @@ def process_csi_raw_data(body: bytes) -> CsiRawResponse:
     )
 
 
-def parse_csi_packet(body: bytes):
+def parse_csi_packet(body: bytes) -> tuple[str, str, int, int, int, list[float]]:
     if len(body) != PACKET_SIZE:
-        raise InvalidCsiPacketSizeException()
+        raise InvalidCsiPacketSizeException(
+            expected_size=PACKET_SIZE,
+            actual_size=len(body),
+        )
 
-    header_tag_bytes, node_id_bytes, detected_at, seq_num, rssi, *csi_data = struct.unpack(
-        PACKET_FORMAT,
-        body,
-    )
+    try:
+        header_tag_bytes, node_id_bytes, detected_at, seq_num, rssi, *csi_data = struct.unpack(
+            PACKET_FORMAT,
+            body,
+        )
+    except struct.error as exc:
+        raise CsiPacketParseException() from exc
 
-    header_tag = header_tag_bytes.decode().strip("\x00")
-    node_id = node_id_bytes.decode().strip("\x00")
+    try:
+        header_tag = header_tag_bytes.decode("utf-8").strip("\x00")
+    except UnicodeDecodeError as exc:
+        raise InvalidCsiPacketEncodingException("header_tag") from exc
+
+    try:
+        node_id = node_id_bytes.decode("utf-8").strip("\x00")
+    except UnicodeDecodeError as exc:
+        raise InvalidCsiPacketEncodingException("node_id") from exc
 
     if header_tag != "CSI!":
-        raise InvalidCsiPacketHeaderException()
+        raise InvalidCsiPacketHeaderException(header_tag)
+
+    if not node_id:
+        raise InvalidCsiNodeIdException()
 
     return header_tag, node_id, detected_at, seq_num, rssi, list(csi_data)
 
@@ -74,4 +97,4 @@ def save_csi_log_to_redis(
             approximate=True,
         )
     except RedisError as exc:
-        raise CsiLogSaveException() from exc
+        raise CsiLogSaveException(node_id=node_id, seq_num=seq_num) from exc
