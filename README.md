@@ -55,25 +55,13 @@ FERNET_KEY=your_fernet_key
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-## 로컬 실행
+## 실행 방법
 
-저장소 루트에서 실행합니다.
-
-```bash
-python3 -m venv backend/.venv
-source backend/.venv/bin/activate
-pip install -r backend/requirements.txt
-python -m uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-## Docker 실행
-
-저장소 루트에서 실행합니다.
-
-```bash
-docker build -f backend/Dockerfile -t ai-hack-backend .
-docker run --rm -p 8000:8000 --env-file .env ai-hack-backend
-```
+1. AI_HACK_CAMP_2026 경로로 들어가기
+2. Docker실행 터미널에 docker compose up -d --build 입력
+3. 터미널에 docker compose exec app python -m backend.workers.cnn_worker 입력
+4. http://localhost:5173/# 접속
+5. Docker 끄기 docker compose down
 
 ## API 엔드포인트
 
