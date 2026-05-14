@@ -56,7 +56,8 @@ class CSIActivityEngine:
         if output.ndim == 1 and output.shape[0] == len(LABELS):
             probabilities = _softmax(output)
             best_index = int(np.argmax(probabilities))
-            return float(probabilities[best_index]), LABELS[best_index]
+            probs = {LABELS[i]: float(probabilities[i]) for i in range(len(LABELS))}
+            return float(probabilities[best_index]), LABELS[best_index], probs
 
         raise ValueError("예상치 못한 모델 출력 형식입니다.")
 
@@ -71,10 +72,17 @@ class CSIActivityEngine:
         self.interpreter.invoke()
 
         raw_output = self.interpreter.get_tensor(self.output_details[0]["index"])
-        accuracy, label = self._decode_output(raw_output)
+        decoded = self._decode_output(raw_output)
+
+        if len(decoded) == 3:
+            accuracy, label, probs = decoded
+        else:
+            accuracy, label = decoded
+            probs = {}
 
         return {
             "accuracy": float(round(accuracy, 4)),
             "label": label,
+            "probs": probs,
             "energy": float(round(energy, 4)),
         }
