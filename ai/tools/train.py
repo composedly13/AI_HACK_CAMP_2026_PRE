@@ -22,7 +22,8 @@ BATCH_SIZE    = 32
 VAL_SPLIT     = 0.2
 NORM_SCALE    = 20.0       # matches preprocessing.py
 DOPPLER_SCALE = 5.0        # matches preprocessing.py
-AUG_REPEATS   = 3          # augmented copies per original sample
+AUG_REPEATS   = 3          # augmented copies per original sample (NORMAL/MOVE)
+FALL_AUG_REPEATS = 8      # FALL gets more augmentation to compensate for fewer samples
 
 
 # ── Dual-channel conversion (mirrors preprocessing.py) ────────────────────────
@@ -41,30 +42,46 @@ def to_dual_channel(windows: np.ndarray) -> np.ndarray:
 
 # ── Data augmentation ──────────────────────────────────────────────────────────
 
-def augment(X: np.ndarray, y: np.ndarray, repeats: int = AUG_REPEATS):
+def _augment_batch(batch: np.ndarray) -> np.ndarray:
+    """Apply one round of random augmentation to a batch."""
+    batch = batch.copy()
+    noise = np.random.normal(0, 0.02, batch[..., 0:1].shape).astype(np.float32)
+    batch[..., 0:1] = np.clip(batch[..., 0:1] + noise, 0.0, 1.0)
+    shift = np.random.randint(1, 4) * (1 if np.random.rand() < 0.5 else -1)
+    batch = np.roll(batch, shift, axis=1)
+    mask_cols = np.random.choice(N_SUBCARRIERS, np.random.randint(4, 9), replace=False)
+    batch[:, :, mask_cols, :] = 0.0
+    return batch
+
+
+def augment(X: np.ndarray, y: np.ndarray):
     """
-    X: (N, 20, 64, 2), y: (N,) int
-    Returns X_aug, y_aug with `repeats` additional randomly perturbed copies.
+    Class-aware augmentation:
+    - NORMAL/MOVE: AUG_REPEATS copies
+    - FALL: FALL_AUG_REPEATS copies + time-reversal copies
     """
     aug_X, aug_y = [X], [y]
+    fall_label = LABEL_MAP["FALL"]
 
-    for _ in range(repeats):
-        batch = X.copy()
+    for label, repeats in [(None, AUG_REPEATS), (fall_label, FALL_AUG_REPEATS - AUG_REPEATS)]:
+        if repeats <= 0:
+            continue
+        mask = (y == fall_label) if label is not None else (y != fall_label)
+        Xm, ym = X[mask], y[mask]
+        if len(Xm) == 0:
+            continue
+        for _ in range(repeats):
+            aug_X.append(_augment_batch(Xm))
+            aug_y.append(ym)
 
-        # Gaussian noise on amplitude channel only
-        noise = np.random.normal(0, 0.02, batch[..., 0:1].shape).astype(np.float32)
-        batch[..., 0:1] = np.clip(batch[..., 0:1] + noise, 0.0, 1.0)
-
-        # Random time shift (1-3 frames, wrap-around)
-        shift = np.random.randint(1, 4) * (1 if np.random.rand() < 0.5 else -1)
-        batch = np.roll(batch, shift, axis=1)
-
-        # Random subcarrier masking (zero out 4-8 columns)
-        mask_cols = np.random.choice(N_SUBCARRIERS, np.random.randint(4, 9), replace=False)
-        batch[:, :, mask_cols, :] = 0.0
-
-        aug_X.append(batch)
-        aug_y.append(y)
+    # Time-reversal for FALL: reversed temporal order captures the motion differently
+    fall_mask = y == fall_label
+    if fall_mask.any():
+        Xf, yf = X[fall_mask], y[fall_mask]
+        for _ in range(3):
+            reversed_batch = _augment_batch(Xf[:, ::-1, :, :].copy())
+            aug_X.append(reversed_batch)
+            aug_y.append(yf)
 
     return np.concatenate(aug_X, axis=0), np.concatenate(aug_y, axis=0)
 
