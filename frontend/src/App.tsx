@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { FiX } from "react-icons/fi";
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import StatsOverview from "./components/StatsOverview";
@@ -48,6 +49,17 @@ interface FullAlertWsMessage extends AlertWsMessage {
   risk_score: number | string;
 }
 
+interface DangerLogEntry {
+  id: number;
+  bed_id: string;
+  nickname: string;
+  label: string;
+  risk_score: number;
+  cnn_timestamp: string;
+  logged_at: string;
+  sllm_summary: string;
+}
+
 function isBedsApiResponse(data: unknown): data is BedsApiResponse {
   return typeof data === "object" && data !== null && "beds" in data;
 }
@@ -69,6 +81,7 @@ function isFullAlertMessage(data: AlertWsMessage): data is FullAlertWsMessage {
 
 const ALERT_THRESHOLD = 0.7;
 const ALERT_HISTORY_SIZE = 10;
+const ADMIN_PASSWORD = "admin";
 
 function clampScore(score: number) {
   return Math.max(0, Math.min(1, score));
@@ -94,6 +107,15 @@ function App() {
   // 알람 팝업 그래프용 risk_score 기록
   const [alertRiskHistory, setAlertRiskHistory] = useState<number[]>([]);
 
+  // risk_score 0.7 이상 로그 저장
+  const [dangerLogs, setDangerLogs] = useState<DangerLogEntry[]>([]);
+
+  // 로그 확인 모달 상태
+  const [isLogModalOpen, setIsLogModalOpen] = useState(false);
+  const [adminPassword, setAdminPassword] = useState("");
+  const [isLogUnlocked, setIsLogUnlocked] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+
   // 처음 받은 상세 알림 정보를 저장해두는 곳
   const lastAlertInfoRef = useRef<AlertData | null>(null);
 
@@ -105,6 +127,87 @@ function App() {
       return nextHistory.slice(-ALERT_HISTORY_SIZE);
     });
   }, []);
+
+  const saveDangerLog = useCallback(
+    (riskScore: number, alertInfo: AlertData | null) => {
+      if (!alertInfo) {
+        console.warn("위험 로그를 저장할 상세 환자 정보가 없습니다.");
+        return;
+      }
+
+      const safeScore = clampScore(riskScore);
+
+      if (safeScore < ALERT_THRESHOLD) {
+        return;
+      }
+
+      const now = new Date();
+
+      const newLog: DangerLogEntry = {
+        id: now.getTime(),
+        bed_id: alertInfo.bed_id,
+        nickname: alertInfo.nickname,
+        label: alertInfo.label,
+        risk_score: safeScore,
+        cnn_timestamp: alertInfo.cnn_timestamp,
+        logged_at: now.toLocaleString(),
+        sllm_summary: alertInfo.sllm_summary,
+      };
+
+      setDangerLogs((prev) => {
+        const lastLog = prev[prev.length - 1];
+
+        // 같은 시간에 같은 값이 중복 저장되는 것을 줄이기 위한 간단한 방어 코드
+        if (
+          lastLog &&
+          lastLog.bed_id === newLog.bed_id &&
+          lastLog.risk_score === newLog.risk_score &&
+          lastLog.cnn_timestamp === newLog.cnn_timestamp
+        ) {
+          return prev;
+        }
+
+        return [...prev, newLog];
+      });
+    },
+    [],
+  );
+
+  const handleOpenLogModal = () => {
+    setIsLogModalOpen(true);
+    setAdminPassword("");
+    setIsLogUnlocked(false);
+    setPasswordError("");
+  };
+
+  const handleCloseLogModal = () => {
+    setIsLogModalOpen(false);
+    setAdminPassword("");
+    setIsLogUnlocked(false);
+    setPasswordError("");
+  };
+
+  const handleCheckAdminPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (adminPassword === ADMIN_PASSWORD) {
+      setIsLogUnlocked(true);
+      setPasswordError("");
+      return;
+    }
+
+    setPasswordError("관리자 암호가 올바르지 않습니다.");
+  };
+
+  const handleClearDangerLogs = () => {
+    const confirmed = window.confirm("저장된 위험 로그를 모두 삭제할까요?");
+
+    if (!confirmed) {
+      return;
+    }
+
+    setDangerLogs([]);
+  };
 
   // 전체 알람 관제용 웹소켓
   useEffect(() => {
@@ -136,7 +239,8 @@ function App() {
         // 그래프용 기록은 모든 알림 risk_score 수신마다 App에서 쌓음
         pushAlertRiskScore(riskScore);
 
-        const isDanger = riskScore >= ALERT_THRESHOLD;
+        const safeRiskScore = clampScore(riskScore);
+        const isDanger = safeRiskScore >= ALERT_THRESHOLD;
 
         // 1. 처음 오는 상세 알림 메시지
         if (isFullAlertMessage(data)) {
@@ -151,7 +255,7 @@ function App() {
               data.sllm_summary && data.sllm_summary !== "none"
                 ? data.sllm_summary
                 : "위험 상황이 감지되었습니다.",
-            risk_score: clampScore(riskScore),
+            risk_score: safeRiskScore,
           };
 
           // 이후 risk_score만 들어와도 팝업을 다시 만들 수 있도록 저장
@@ -159,29 +263,36 @@ function App() {
 
           if (!isDanger) {
             console.log(
-              `✅ risk_score ${riskScore} < ${ALERT_THRESHOLD}, 알림 팝업 표시 안 함`,
+              `✅ risk_score ${safeRiskScore} < ${ALERT_THRESHOLD}, 알림 팝업 표시 안 함`,
             );
             return;
           }
 
+          saveDangerLog(safeRiskScore, fullAlertData);
           setAlertData(fullAlertData);
           return;
         }
 
         // 2. 이후 risk_score만 오는 메시지
         setAlertData((prev) => {
+          const storedAlertInfo = lastAlertInfoRef.current;
+
+          if (isDanger) {
+            saveDangerLog(safeRiskScore, prev ?? storedAlertInfo);
+          }
+
           // 이미 팝업이 떠 있는 상태
           if (prev) {
             if (!isDanger) {
               console.log(
-                `✅ risk_score ${riskScore} < ${ALERT_THRESHOLD}, 알림 팝업 닫기`,
+                `✅ risk_score ${safeRiskScore} < ${ALERT_THRESHOLD}, 알림 팝업 닫기`,
               );
               return null;
             }
 
             return {
               ...prev,
-              risk_score: clampScore(riskScore),
+              risk_score: safeRiskScore,
             };
           }
 
@@ -192,10 +303,10 @@ function App() {
 
           // 팝업이 닫혀 있는데 risk_score가 다시 0.7 이상이면
           // 마지막 상세 알림 정보를 이용해 다시 팝업 생성
-          if (lastAlertInfoRef.current) {
+          if (storedAlertInfo) {
             return {
-              ...lastAlertInfoRef.current,
-              risk_score: clampScore(riskScore),
+              ...storedAlertInfo,
+              risk_score: safeRiskScore,
             };
           }
 
@@ -228,7 +339,7 @@ function App() {
     return () => {
       alertWs.close();
     };
-  }, [pushAlertRiskScore]);
+  }, [pushAlertRiskScore, saveDangerLog]);
 
   // 침대 목록 불러오기
   const fetchBeds = useCallback(async () => {
@@ -363,7 +474,120 @@ function App() {
         />
       )}
 
-      <Sidebar />
+      {isLogModalOpen && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[60] p-4">
+          <div className="bg-[#151821] border border-gray-700 rounded-2xl w-full max-w-3xl p-6 shadow-2xl relative">
+            <button
+              onClick={handleCloseLogModal}
+              className="absolute top-4 right-4 text-gray-400 hover:text-white transition"
+            >
+              <FiX size={24} />
+            </button>
+
+            <h2 className="text-xl font-bold mb-2">위험 로그 조회</h2>
+            <p className="text-sm text-gray-400 mb-6">
+              관리자만 열람이 가능합니다.
+            </p>
+
+            {!isLogUnlocked ? (
+              <form onSubmit={handleCheckAdminPassword} className="space-y-4">
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">
+                    관리자 암호를 입력하세요
+                  </label>
+                  <input
+                    type="password"
+                    value={adminPassword}
+                    onChange={(e) => setAdminPassword(e.target.value)}
+                    placeholder="암호를 입력하세요."
+                    className="w-full bg-[#0B0E14] border border-gray-700 rounded-lg px-4 py-3 focus:border-red-500 outline-none"
+                    autoFocus
+                  />
+                </div>
+
+                {passwordError && (
+                  <p className="text-sm text-red-400">{passwordError}</p>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full px-4 py-3 bg-red-500 text-white font-bold rounded-lg hover:bg-red-400 transition"
+                >
+                  로그 확인하기
+                </button>
+              </form>
+            ) : (
+              <div>
+                <div className="flex items-center justify-between mb-4">
+                  <p className="text-sm text-gray-400">
+                    저장된 위험 로그:{" "}
+                    <span className="text-red-400 font-bold">
+                      {dangerLogs.length}건
+                    </span>
+                  </p>
+
+                  <button
+                    onClick={handleClearDangerLogs}
+                    className="px-3 py-2 bg-gray-800 text-gray-300 text-sm rounded-lg hover:bg-red-500 hover:text-white transition"
+                  >
+                    로그 전체 삭제
+                  </button>
+                </div>
+
+                {dangerLogs.length === 0 ? (
+                  <div className="border border-dashed border-gray-700 rounded-xl py-12 text-center text-gray-500">
+                    아직 저장된 위험 로그가 없습니다.
+                  </div>
+                ) : (
+                  <div className="max-h-[420px] overflow-y-auto rounded-xl border border-gray-700">
+                    <table className="w-full text-sm">
+                      <thead className="sticky top-0 bg-[#0B0E14] text-gray-400">
+                        <tr>
+                          <th className="text-left px-4 py-3">저장 시각</th>
+                          <th className="text-left px-4 py-3">병상</th>
+                          <th className="text-left px-4 py-3">환자</th>
+                          <th className="text-left px-4 py-3">상태</th>
+                          <th className="text-left px-4 py-3">Risk</th>
+                          <th className="text-left px-4 py-3">AI 요약</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {[...dangerLogs].reverse().map((log) => (
+                          <tr
+                            key={log.id}
+                            className="border-t border-gray-800 hover:bg-gray-800/40"
+                          >
+                            <td className="px-4 py-3 text-gray-300 whitespace-nowrap">
+                              {log.logged_at}
+                            </td>
+                            <td className="px-4 py-3 text-white font-bold">
+                              {log.bed_id}
+                            </td>
+                            <td className="px-4 py-3 text-gray-300">
+                              {log.nickname}
+                            </td>
+                            <td className="px-4 py-3 text-yellow-300">
+                              {"낙상"}
+                            </td>
+                            <td className="px-4 py-3 text-red-400 font-black">
+                              {log.risk_score.toFixed(2)}
+                            </td>
+                            <td className="px-4 py-3 text-gray-300">
+                              {log.sllm_summary}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <Sidebar onOpenLogs={handleOpenLogModal} logCount={dangerLogs.length} />
 
       <div className="flex-1 flex flex-col overflow-hidden">
         <Header
