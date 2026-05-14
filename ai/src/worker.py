@@ -40,7 +40,7 @@ def run_llm_thread(r: redis.Redis, result_stream: str, llm_path: str) -> None:
                             "node_id": node_id,
                             "sllm_summary": summary,
                             "trigger_id": msg_id,
-                        })
+                        }, maxlen=600, approximate=True)
                         print(f"[LLM] 완료: {summary[:80]}...")
                     except FileNotFoundError:
                         print(f"[LLM] 모델 파일 없음: {llm_path}")
