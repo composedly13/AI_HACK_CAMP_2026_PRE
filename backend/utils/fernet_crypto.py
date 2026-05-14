@@ -12,3 +12,7 @@ def get_fernet() -> Fernet:
 
 def encrypt_bytes(plaintext: bytes) -> bytes:
     return get_fernet().encrypt(plaintext)
+
+
+def decrypt_bytes(ciphertext: bytes) -> bytes:
+    return get_fernet().decrypt(ciphertext)
