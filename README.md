@@ -8,25 +8,29 @@
 ## 시스템 구성
 
 ```
-ESP32 --POST /csi/raw--> ┌─────────────────────────────────┐
-                         │         docker-compose          │
-                         │                                 │
-                         │  [backend]  FastAPI :8000       │
-                         │      ↓ csi_log_stream           │
-                         │  [ai-worker] TFLite CNN         │
-                         │      ↓ csi_analysis_stream      │
-                         │  [sllm-worker] 요약 생성        │
-                         │      ↓                          │
-                         │  [db] PostgreSQL                │
-                         │  [redis] Redis 7                │
-                         └─────────────────────────────────┘
+ESP32 --POST /csi/raw--> ┌─────────────────────────────────────────┐
+                         │           docker-compose                │
+                         │                                         │
+                         │  [backend]  FastAPI :8000               │
+                         │      ↓ csi_log_stream (Redis)           │
+                         │  [ai-worker] TFLite CNN 추론            │
+                         │      ↓ csi_analysis_stream (Redis)      │
+                         │  [sllm-worker] 이상 감지 시 요약 생성   │
+                         │      ↓ WebSocket /ws/csi/<node_id>      │
+                         │  [frontend] React 대시보드 :5173        │
+                         │                                         │
+                         │  [db] PostgreSQL   [redis] Redis 7      │
+                         └─────────────────────────────────────────┘
+                                           ↑
+                              노트북 브라우저 → http://192.168.0.3:5173
 ```
 
 | 서비스 | 역할 | 포트 |
 |--------|------|------|
-| `backend` | ESP32 패킷 수신, Redis 저장 | 8000 |
+| `backend` | ESP32 패킷 수신, Redis 저장, REST API | 8000 |
 | `ai-worker` | TFLite CNN 추론, 위험도 계산 | — |
-| `sllm-worker` | 분석 결과 DB 저장 | — |
+| `sllm-worker` | 이상 감지 시 자연어 요약 생성, DB 저장 | — |
+| `frontend` | 모니터링 대시보드 (React + Vite) | 5173 |
 | `db` | PostgreSQL 16 | 5432 (내부) |
 | `redis` | Redis 7 (스트림 버스) | 6379 (localhost) |
 
@@ -189,14 +193,25 @@ docker compose restart backend
 
 ---
 
-## 주의사항
+## 모니터링 접속
 
-- **재시작 시 DB 초기화**: 백엔드가 시작될 때 테이블을 재생성합니다. 기존 데이터가 삭제되므로 주의하세요.
-- **Redis 포트**: 보안을 위해 6379 포트는 `127.0.0.1`에만 바인딩되어 있습니다. 외부에서 직접 접근할 수 없습니다.
-- **모델 파일 교체**: `ai/models/` 폴더의 파일을 교체하면 컨테이너 재시작만으로 반영됩니다 (볼륨 마운트).
-- **백엔드 포트 8000**: ESP32가 데이터를 보내는 포트입니다. 방화벽에서 막혀있으면 열어야 합니다.
+라즈베리파이와 같은 Wi-Fi에 연결된 노트북 브라우저에서:
+
+```
+http://192.168.0.3:5173
+```
+
+> IP는 `hostname -I`로 확인. 포트 5173, 8000이 방화벽에서 열려있어야 합니다.
 
 ```bash
-# 포트 8000 방화벽 열기 (필요 시)
 sudo ufw allow 8000
+sudo ufw allow 5173
 ```
+
+---
+
+## 주의사항
+
+- **Redis 포트**: 보안을 위해 6379 포트는 `127.0.0.1`에만 바인딩되어 있습니다. 외부에서 직접 접근할 수 없습니다.
+- **모델 파일 교체**: `ai/models/` 폴더의 파일을 교체하면 컨테이너 재시작만으로 반영됩니다 (볼륨 마운트).
+- **sLLM 모델 비공개**: `sllm_model.gguf` 는 저장소에 포함되지 않습니다. 위 다운로드 절차를 따르세요. 절대 git push 하지 마세요.
