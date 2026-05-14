@@ -1,14 +1,77 @@
-import { useState, useEffect } from "react";
-import { FiRefreshCw, FiSearch, FiBell, FiActivity } from "react-icons/fi";
-import { FaThermometerHalf, FaTint, FaWind } from "react-icons/fa";
+import { useState, useEffect, useCallback, useRef } from "react";
+import Sidebar from "./components/Sidebar";
+import Header from "./components/Header";
+import StatsOverview from "./components/StatsOverview";
+import BedCard from "./components/BedCard";
+import AlertPopup, { type AlertData } from "./components/AlertPopup";
 
-// 백엔드에서 받아오는 데이터 타입 정의
-interface BedData {
-  id: number;
+export interface BedData {
+  id?: number;
   bed_id: string;
+  node_id: string;
   nickname: string;
   age: number;
   disease: string;
+}
+
+interface RawBedData {
+  id?: number;
+  bed_id?: string;
+  bedId?: string;
+  node_id?: string;
+  nodeId?: string;
+  nodeID?: string;
+  nickname?: string;
+  age?: number | string;
+  disease?: string;
+}
+
+interface BedsApiResponse {
+  beds?: RawBedData[];
+}
+
+interface AlertWsMessage {
+  type?: string;
+  bed_id?: string;
+  nickname?: string;
+  label?: string;
+  cnn_timestamp?: number | string;
+  sllm_summary?: string;
+  risk_score?: number | string;
+}
+
+interface FullAlertWsMessage extends AlertWsMessage {
+  bed_id: string;
+  nickname: string;
+  label: string;
+  cnn_timestamp: number | string;
+  risk_score: number | string;
+}
+
+function isBedsApiResponse(data: unknown): data is BedsApiResponse {
+  return typeof data === "object" && data !== null && "beds" in data;
+}
+
+function isFullAlertMessage(data: AlertWsMessage): data is FullAlertWsMessage {
+  return (
+    typeof data.bed_id === "string" &&
+    data.bed_id.length > 0 &&
+    typeof data.nickname === "string" &&
+    data.nickname.length > 0 &&
+    typeof data.label === "string" &&
+    data.label.length > 0 &&
+    data.cnn_timestamp !== undefined &&
+    data.cnn_timestamp !== null &&
+    data.risk_score !== undefined &&
+    data.risk_score !== null
+  );
+}
+
+const ALERT_THRESHOLD = 0.7;
+const ALERT_HISTORY_SIZE = 10;
+
+function clampScore(score: number) {
+  return Math.max(0, Math.min(1, score));
 }
 
 function App() {
@@ -16,218 +79,428 @@ function App() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<string>("업데이트 전");
 
-  // 백엔드에서 데이터 가져오는 함수
-  const fetchBeds = async () => {
-    setIsRefreshing(true);
-    try {
-      const response = await fetch("/api/beds");
-      if (response.ok) {
-        const data = await response.json();
-        setBeds(data.beds || []);
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
-        // 현재 시간을 '오전/오후 HH:MM:SS' 형태로 저장
-        const now = new Date();
-        setLastUpdated(now.toLocaleTimeString("ko-KR"));
+  const [newBed, setNewBed] = useState<BedData>({
+    bed_id: "",
+    node_id: "",
+    nickname: "",
+    age: 0,
+    disease: "",
+  });
+
+  const [alertData, setAlertData] = useState<AlertData | null>(null);
+
+  // 알람 팝업 그래프용 risk_score 기록
+  const [alertRiskHistory, setAlertRiskHistory] = useState<number[]>([]);
+
+  // 처음 받은 상세 알림 정보를 저장해두는 곳
+  const lastAlertInfoRef = useRef<AlertData | null>(null);
+
+  const pushAlertRiskScore = useCallback((score: number) => {
+    const safeScore = clampScore(score);
+
+    setAlertRiskHistory((prev) => {
+      const nextHistory = [...prev, safeScore];
+      return nextHistory.slice(-ALERT_HISTORY_SIZE);
+    });
+  }, []);
+
+  // 전체 알람 관제용 웹소켓
+  useEffect(() => {
+    const alertWs = new WebSocket("ws://localhost:8000/ws/alert");
+
+    alertWs.onopen = () => {
+      console.log("🚨 전체 알람 웹소켓 연결됨!");
+    };
+
+    alertWs.onmessage = (event) => {
+      try {
+        console.log("🚨 알람 원본 메시지:", event.data);
+
+        const data = JSON.parse(event.data) as AlertWsMessage;
+        console.log("🚨 알람 파싱 결과:", data);
+
+        if (data.risk_score === undefined || data.risk_score === null) {
+          console.warn("알림 메시지에 risk_score가 없습니다:", data);
+          return;
+        }
+
+        const riskScore = Number(data.risk_score);
+
+        if (Number.isNaN(riskScore)) {
+          console.warn("알림 risk_score가 숫자가 아닙니다:", data.risk_score);
+          return;
+        }
+
+        // 그래프용 기록은 모든 알림 risk_score 수신마다 App에서 쌓음
+        pushAlertRiskScore(riskScore);
+
+        const isDanger = riskScore >= ALERT_THRESHOLD;
+
+        // 1. 처음 오는 상세 알림 메시지
+        if (isFullAlertMessage(data)) {
+          const fullAlertData: AlertData = {
+            bed_id: data.bed_id,
+            nickname: data.nickname,
+            label: data.label,
+            cnn_timestamp: new Date(
+              Number(data.cnn_timestamp),
+            ).toLocaleTimeString(),
+            sllm_summary:
+              data.sllm_summary && data.sllm_summary !== "none"
+                ? data.sllm_summary
+                : "위험 상황이 감지되었습니다.",
+            risk_score: clampScore(riskScore),
+          };
+
+          // 이후 risk_score만 들어와도 팝업을 다시 만들 수 있도록 저장
+          lastAlertInfoRef.current = fullAlertData;
+
+          if (!isDanger) {
+            console.log(
+              `✅ risk_score ${riskScore} < ${ALERT_THRESHOLD}, 알림 팝업 표시 안 함`,
+            );
+            return;
+          }
+
+          setAlertData(fullAlertData);
+          return;
+        }
+
+        // 2. 이후 risk_score만 오는 메시지
+        setAlertData((prev) => {
+          // 이미 팝업이 떠 있는 상태
+          if (prev) {
+            if (!isDanger) {
+              console.log(
+                `✅ risk_score ${riskScore} < ${ALERT_THRESHOLD}, 알림 팝업 닫기`,
+              );
+              return null;
+            }
+
+            return {
+              ...prev,
+              risk_score: clampScore(riskScore),
+            };
+          }
+
+          // 팝업이 닫혀 있는 상태이고 위험 점수도 낮으면 아무것도 안 함
+          if (!isDanger) {
+            return null;
+          }
+
+          // 팝업이 닫혀 있는데 risk_score가 다시 0.7 이상이면
+          // 마지막 상세 알림 정보를 이용해 다시 팝업 생성
+          if (lastAlertInfoRef.current) {
+            return {
+              ...lastAlertInfoRef.current,
+              risk_score: clampScore(riskScore),
+            };
+          }
+
+          console.warn(
+            "risk_score는 위험 기준 이상이지만, 환자 상세 정보가 없어 팝업을 만들 수 없습니다.",
+          );
+
+          return null;
+        });
+      } catch (e) {
+        console.error("알람 데이터 파싱 에러:", e);
+        console.error("문제가 된 원본 데이터:", event.data);
+      }
+    };
+
+    alertWs.onerror = (error) => {
+      console.error("❌ 전체 알람 웹소켓 에러:", error);
+    };
+
+    alertWs.onclose = (event) => {
+      console.warn(
+        "⚠️ 전체 알람 웹소켓 연결 종료",
+        "code:",
+        event.code,
+        "reason:",
+        event.reason,
+      );
+    };
+
+    return () => {
+      alertWs.close();
+    };
+  }, [pushAlertRiskScore]);
+
+  // 침대 목록 불러오기
+  const fetchBeds = useCallback(async () => {
+    setIsRefreshing(true);
+
+    try {
+      const response = await fetch("http://localhost:8000/beds");
+
+      if (response.ok) {
+        const data: unknown = await response.json();
+
+        console.log("✅ 백엔드 /beds 원본 응답:", data);
+
+        const rawBedList: RawBedData[] = Array.isArray(data)
+          ? data
+          : isBedsApiResponse(data)
+            ? (data.beds ?? [])
+            : [];
+
+        console.log("✅ /beds에서 꺼낸 rawBedList:", rawBedList);
+
+        const normalizedBeds: BedData[] = rawBedList.map((bed) => ({
+          id: bed.id,
+          bed_id: bed.bed_id ?? bed.bedId ?? "",
+          node_id: bed.node_id ?? bed.nodeId ?? bed.nodeID ?? "",
+          nickname: bed.nickname ?? "",
+          age: Number(bed.age ?? 0),
+          disease: bed.disease ?? "",
+        }));
+
+        console.log("✅ 프론트에서 사용할 normalizedBeds:", normalizedBeds);
+
+        setBeds(normalizedBeds);
+        setLastUpdated(new Date().toLocaleTimeString());
       } else {
-        console.error("서버 에러:", response.status);
+        console.warn(
+          "목록을 불러오는 데 실패했습니다. 상태 코드:",
+          response.status,
+        );
       }
     } catch (error) {
-      console.error("연결 실패:", error);
+      console.error("데이터 로드 실패:", error);
     } finally {
-      // 애니메이션을 위해 0.5초 대기 후 새로고침 상태 해제
-      setTimeout(() => setIsRefreshing(false), 500);
+      setIsRefreshing(false);
+    }
+  }, []);
+
+  // 최초 렌더링 후 침대 목록 불러오기
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fetchBeds();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [fetchBeds]);
+
+  // 침대 등록 처리
+  const handleAddBedSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    const requestBody: BedData = {
+      ...newBed,
+      bed_id: newBed.bed_id.trim(),
+      node_id: newBed.node_id.trim(),
+      nickname: newBed.nickname.trim(),
+      age: Number(newBed.age) || 0,
+      disease: newBed.disease.trim(),
+    };
+
+    console.log("🚀 침대 등록 요청 데이터:", requestBody);
+
+    if (!requestBody.bed_id) {
+      alert("병상 번호를 입력해주세요.");
+      return;
+    }
+
+    if (!requestBody.node_id) {
+      alert("노드 ID를 입력해주세요. 예: NODE01");
+      return;
+    }
+
+    if (!requestBody.nickname) {
+      alert("환자명을 입력해주세요.");
+      return;
+    }
+
+    try {
+      const response = await fetch("http://localhost:8000/beds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(requestBody),
+      });
+
+      const resultText = await response.text();
+
+      console.log("📦 침대 등록 응답 상태:", response.status);
+      console.log("📦 침대 등록 응답 내용:", resultText);
+
+      if (response.ok) {
+        alert("🎉 성공적으로 등록되었습니다!");
+
+        setIsModalOpen(false);
+
+        setNewBed({
+          bed_id: "",
+          node_id: "",
+          nickname: "",
+          age: 0,
+          disease: "",
+        });
+
+        await fetchBeds();
+      } else {
+        alert(`❌ 등록 실패! 상태 코드: ${response.status}`);
+      }
+    } catch (error) {
+      console.error("침대 등록 중 에러:", error);
+      alert("❌ 서버와 연결할 수 없습니다!");
     }
   };
 
-  // 앱이 처음 켜질 때 자동으로 한 번 데이터 불러오기
-  useEffect(() => {
-    fetchBeds();
-  }, []);
-
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-white p-8 font-sans">
-      {/* 🔹 상단 헤더 영역 */}
-      <header className="flex justify-between items-center mb-8">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            환자 모니터링 대시보드
-          </h1>
-          <p className="text-gray-400 text-sm mt-1">2026년 5월 8일 금요일</p>
-        </div>
+    <div className="flex min-h-screen bg-[#0B0E14] text-white font-sans relative">
+      {alertData && (
+        <AlertPopup
+          data={alertData}
+          riskHistory={alertRiskHistory}
+          historySize={ALERT_HISTORY_SIZE}
+          onClose={() => setAlertData(null)}
+        />
+      )}
 
-        <div className="flex items-center space-x-4">
-          <div className="relative">
-            <FiSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500" />
-            <input
-              type="text"
-              placeholder="환자 검색..."
-              className="bg-[#151821] border border-gray-700 text-sm rounded-full pl-10 pr-4 py-2 focus:outline-none focus:border-blue-500 transition"
-            />
+      <Sidebar />
+
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <Header
+          lastUpdated={lastUpdated}
+          isRefreshing={isRefreshing}
+          onFetchBeds={fetchBeds}
+          onAddBed={() => setIsModalOpen(true)}
+        />
+
+        <main className="flex-1 p-8 overflow-y-auto">
+          <StatsOverview
+            totalBeds={beds.length}
+            normalCount={alertData ? Math.max(beds.length - 1, 0) : beds.length}
+            warningCount={alertData ? 1 : 0}
+          />
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {beds.length > 0 ? (
+              beds.map((bed, index) => (
+                <BedCard
+                  key={bed.id ?? bed.node_id ?? bed.bed_id ?? index}
+                  bed={bed}
+                />
+              ))
+            ) : (
+              <div className="col-span-full text-center py-20 text-gray-500 border-2 border-dashed border-gray-800 rounded-xl">
+                등록된 병상이 없습니다. 상단 '+ 침대 추가' 버튼을 눌러주세요.
+              </div>
+            )}
           </div>
-
-          <div className="flex items-center space-x-2 text-sm text-green-400 bg-[#151821] px-4 py-2 rounded-full border border-gray-700">
-            <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
-            <span>최근 업데이트: {lastUpdated}</span>
-          </div>
-
-          {/* ✨ 요청하신 새로고침 버튼 (클릭 시 fetchBeds 실행) */}
-          <button
-            onClick={fetchBeds}
-            className={`p-2 bg-[#151821] rounded-full border border-gray-700 hover:bg-gray-700 transition ${isRefreshing ? "animate-spin" : ""}`}
-          >
-            <FiRefreshCw className="text-gray-300" />
-          </button>
-
-          <button className="p-2 bg-[#151821] rounded-full border border-gray-700 hover:bg-gray-700 transition relative">
-            <FiBell className="text-gray-300" />
-            <span className="absolute top-0 right-0 w-2 h-2 bg-red-500 rounded-full"></span>
-          </button>
-        </div>
-      </header>
-
-      {/* 🔹 요약 통계 영역 */}
-      <div className="flex space-x-4 mb-8">
-        <div className="bg-[#151821] border border-gray-700 rounded-lg px-6 py-3 flex items-center justify-between min-w-[120px]">
-          <span className="text-gray-400 text-sm">전체 환자</span>
-          <span className="text-xl font-bold">{beds.length}명</span>
-        </div>
-        {/* 임시 하드코딩 통계 */}
-        <div className="bg-[#151821] border border-green-900/50 rounded-lg px-6 py-3 flex items-center justify-between min-w-[120px]">
-          <span className="text-green-500 text-sm flex items-center gap-2">
-            <span className="w-2 h-2 bg-green-500 rounded-full"></span>정상
-          </span>
-          <span className="text-xl font-bold">
-            {beds.length > 0 ? beds.length - 1 : 0}명
-          </span>
-        </div>
-        <div className="bg-[#151821] border border-yellow-900/50 rounded-lg px-6 py-3 flex items-center justify-between min-w-[120px]">
-          <span className="text-yellow-500 text-sm flex items-center gap-2">
-            <span className="w-2 h-2 bg-yellow-500 rounded-full"></span>주의
-          </span>
-          <span className="text-xl font-bold">{beds.length > 0 ? 1 : 0}명</span>
-        </div>
+        </main>
       </div>
 
-      {/* 🔹 카드 그리드 영역 */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
-        {beds.length > 0 ? (
-          beds.map((bed, index) => {
-            // UI 테스트용 임시 로직: 첫 번째 데이터를 제외하고는 '정상' 처리
-            const isWarning = index === 1;
-            const statusColor = isWarning
-              ? "text-yellow-500"
-              : "text-green-500";
-            const borderColor = isWarning
-              ? "border-yellow-500/30 shadow-[0_0_15px_rgba(234,179,8,0.1)]"
-              : "border-green-500/30 shadow-[0_0_15px_rgba(34,197,94,0.1)]";
-            const statusText = isWarning ? "주의" : "정상";
+      {isModalOpen && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="bg-[#151821] border border-gray-700 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+            <h2 className="text-xl font-bold mb-6">신규 병상 등록</h2>
 
-            return (
-              <div
-                key={bed.id}
-                className={`bg-[#151821] rounded-xl p-5 border ${borderColor} flex flex-col`}
-              >
-                {/* 카드 상단 (병상 번호 및 상태) */}
-                <div className="flex justify-between items-center mb-4">
-                  <div className={`flex items-center space-x-2 ${statusColor}`}>
-                    <span className="w-2 h-2 rounded-full bg-current"></span>
-                    <span className="font-semibold tracking-wider text-sm">
-                      병상 {bed.bed_id}
-                    </span>
-                  </div>
-                  <span
-                    className={`px-3 py-1 rounded-full text-xs border ${isWarning ? "border-yellow-500 text-yellow-500" : "border-green-500 text-green-500"}`}
-                  >
-                    {statusText}
-                  </span>
+            <form onSubmit={handleAddBedSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs text-gray-500 mb-1">
+                  병상 번호 (예: B-101)
+                </label>
+                <input
+                  value={newBed.bed_id}
+                  className="w-full bg-[#0B0E14] border border-gray-700 rounded-lg px-4 py-2 focus:border-green-500 outline-none"
+                  onChange={(e) =>
+                    setNewBed({ ...newBed, bed_id: e.target.value })
+                  }
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-gray-500 mb-1">
+                  노드 ID (예: NODE01)
+                </label>
+                <input
+                  value={newBed.node_id}
+                  placeholder="NODE01"
+                  className="w-full bg-[#0B0E14] border border-gray-700 rounded-lg px-4 py-2 focus:border-green-500 outline-none"
+                  onChange={(e) =>
+                    setNewBed({ ...newBed, node_id: e.target.value })
+                  }
+                  required
+                />
+                <p className="text-[11px] text-gray-500 mt-1">
+                  테스트 파일을 사용할 경우 node_id는 NODE01로 입력하세요.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs text-gray-500 mb-1">
+                  환자명
+                </label>
+                <input
+                  value={newBed.nickname}
+                  className="w-full bg-[#0B0E14] border border-gray-700 rounded-lg px-4 py-2 focus:border-green-500 outline-none"
+                  onChange={(e) =>
+                    setNewBed({ ...newBed, nickname: e.target.value })
+                  }
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">
+                    나이
+                  </label>
+                  <input
+                    type="number"
+                    value={newBed.age || ""}
+                    className="w-full bg-[#0B0E14] border border-gray-700 rounded-lg px-4 py-2 focus:border-green-500 outline-none"
+                    onChange={(e) =>
+                      setNewBed({
+                        ...newBed,
+                        age: parseInt(e.target.value) || 0,
+                      })
+                    }
+                  />
                 </div>
 
-                {/* 환자 기본 정보 */}
-                <div className="mb-6">
-                  <h2 className="text-xl font-bold mb-1">
-                    {bed.nickname}{" "}
-                    <span className="text-gray-400 text-sm font-normal">
-                      ({bed.age}세)
-                    </span>
-                  </h2>
-                  <p className="text-gray-400 text-sm truncate">
-                    {bed.disease}
-                  </p>
-                </div>
-
-                {/* 심박수 (임시 하드코딩) */}
-                <div className="mb-6">
-                  <div className="flex items-center text-gray-400 text-xs mb-2">
-                    <FiActivity className="mr-1" /> 심박수
-                    <span
-                      className={`ml-auto font-bold text-lg ${isWarning ? "text-yellow-500" : "text-green-500"}`}
-                    >
-                      {isWarning ? "106" : "67"}{" "}
-                      <span className="text-xs font-normal text-gray-500">
-                        bpm
-                      </span>
-                    </span>
-                  </div>
-                  {/* 심전도 파형 가짜 이미지/SVG 대체 (CSS 지그재그 라인) */}
-                  <div className="h-8 w-full border-b border-gray-700 flex items-end">
-                    <svg
-                      viewBox="0 0 100 20"
-                      className={`w-full h-full stroke-current ${statusColor}`}
-                      fill="none"
-                      strokeWidth="2"
-                      preserveAspectRatio="none"
-                    >
-                      {isWarning ? (
-                        <path d="M0,10 L10,10 L15,0 L20,20 L25,5 L30,15 L35,10 L100,10" />
-                      ) : (
-                        <path d="M0,10 L20,10 L25,5 L30,15 L35,10 L100,10" />
-                      )}
-                    </svg>
-                  </div>
-                </div>
-
-                {/* 하단 바이탈 사인 박스들 (임시 하드코딩) */}
-                <div className="grid grid-cols-3 gap-2 mt-auto">
-                  <div className="bg-[#0B0E14] rounded-lg p-2 text-center flex flex-col items-center justify-center">
-                    <FaThermometerHalf
-                      className="text-orange-400 mb-1"
-                      size={14}
-                    />
-                    <span className="font-bold text-sm">
-                      {isWarning ? "37.8°" : "36.5°"}
-                    </span>
-                    <span className="text-[10px] text-gray-500">체온</span>
-                  </div>
-                  <div className="bg-[#0B0E14] rounded-lg p-2 text-center flex flex-col items-center justify-center">
-                    <FaTint className="text-blue-400 mb-1" size={14} />
-                    <span className="font-bold text-sm">
-                      {isWarning ? "92%" : "98%"}
-                    </span>
-                    <span className="text-[10px] text-gray-500">
-                      산소포화도
-                    </span>
-                  </div>
-                  <div className="bg-[#0B0E14] rounded-lg p-2 text-center flex flex-col items-center justify-center">
-                    <FaWind className="text-purple-400 mb-1" size={14} />
-                    <span className="font-bold text-sm">
-                      {isWarning ? "22" : "16"}
-                    </span>
-                    <span className="text-[10px] text-gray-500">호흡수</span>
-                  </div>
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">
+                    질환명
+                  </label>
+                  <input
+                    value={newBed.disease}
+                    className="w-full bg-[#0B0E14] border border-gray-700 rounded-lg px-4 py-2 focus:border-green-500 outline-none"
+                    onChange={(e) =>
+                      setNewBed({ ...newBed, disease: e.target.value })
+                    }
+                  />
                 </div>
               </div>
-            );
-          })
-        ) : (
-          <div className="col-span-full flex flex-col items-center justify-center py-20 text-gray-500">
-            <FiActivity size={48} className="mb-4 opacity-20" />
-            <p>
-              등록된 병상 데이터가 없습니다. 백엔드(Swagger)에서 데이터를 추가해
-              주세요.
-            </p>
+
+              <div className="flex gap-3 mt-8">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="flex-1 px-4 py-2 bg-gray-800 rounded-lg font-bold hover:bg-gray-700 transition"
+                >
+                  취소
+                </button>
+
+                <button
+                  type="submit"
+                  className="flex-1 px-4 py-2 bg-green-500 text-black font-bold rounded-lg hover:bg-green-400 transition"
+                >
+                  등록하기
+                </button>
+              </div>
+            </form>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
