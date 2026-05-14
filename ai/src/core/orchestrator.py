@@ -4,8 +4,9 @@ from collections import deque, Counter
 from activity_engine import CSIActivityEngine
 from .risk_scoring import calculate_risk_score
 
-SMOOTH_WINDOW = 7   # 최근 N개 예측으로 다수결
-FALL_THRESHOLD = 4  # N개 중 몇 개 이상이어야 FALL 확정
+SMOOTH_WINDOW = 7     # 최근 N개 예측으로 다수결
+FALL_THRESHOLD = 4    # N개 중 몇 개 이상이어야 FALL 확정
+FALL_MIN_CONF = 0.70  # 이 신뢰도 미만이면 FALL 무시, 차순위 클래스로 대체
 
 
 class Orchestrator:
@@ -47,9 +48,18 @@ class Orchestrator:
         if activity_result is None:
             return None
 
-        smoothed_label, smoothed_acc = self._smooth(
-            activity_result["label"], activity_result["accuracy"]
-        )
+        label = activity_result["label"]
+        accuracy = activity_result["accuracy"]
+        probs = activity_result.get("probs", {})
+
+        # FALL 신뢰도가 임계값 미만이면 차순위 비-FALL 클래스로 대체
+        if label == "FALL" and accuracy < FALL_MIN_CONF and probs:
+            non_fall = {k: v for k, v in probs.items() if k != "FALL"}
+            if non_fall:
+                label = max(non_fall, key=non_fall.get)
+                accuracy = non_fall[label]
+
+        smoothed_label, smoothed_acc = self._smooth(label, accuracy)
 
         risk_score, is_anomaly = calculate_risk_score(
             smoothed_acc,
