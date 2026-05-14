@@ -23,7 +23,8 @@ VAL_SPLIT     = 0.2
 NORM_SCALE    = 20.0       # matches preprocessing.py
 DOPPLER_SCALE = 5.0        # matches preprocessing.py
 AUG_REPEATS   = 3          # augmented copies per original sample (NORMAL/MOVE)
-FALL_AUG_REPEATS = 8      # FALL gets more augmentation to compensate for fewer samples
+FALL_AUG_REPEATS = 8       # FALL gets more augmentation to compensate for fewer samples
+FALL_SKIP_FRAMES = 108     # skip first ~3s of each FALL clip (person still lying in bed)
 
 
 # ── Dual-channel conversion (mirrors preprocessing.py) ────────────────────────
@@ -113,7 +114,12 @@ def load_dataset(dataset_dir: str):
             csi   = json.loads(rec["csi_matrix"]) if isinstance(rec["csi_matrix"], str) else rec["csi_matrix"]
             frames.append(np.asarray(csi, dtype=np.float32))
 
-        frames  = np.stack(frames)          # (T, 64)
+        frames = np.stack(frames)           # (T, 64)
+
+        # FALL 클립 앞부분(누워있는 구간) 제거 - 실제 이탈 동작만 학습
+        if label == LABEL_MAP["FALL"] and len(frames) > FALL_SKIP_FRAMES + WINDOW_SIZE:
+            frames = frames[FALL_SKIP_FRAMES:]
+
         windows = _sliding_windows(frames)  # (W, 20, 64)
         if windows.shape[0] == 0:
             print("skipped (too few frames)")
