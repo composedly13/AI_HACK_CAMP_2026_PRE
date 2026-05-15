@@ -8,6 +8,12 @@ except ImportError:
 
 from .preprocessing import CSIPreprocessor
 
+LABELS = ["NORMAL", "MOVE", "FALL"]
+
+# INT8 양자화 시 softmax 최대값이 ~0.576에서 포화되므로 0.45로 설정
+# FALL 확신도가 이 값 미만이면 차선 클래스로 강등
+FALL_MIN_PROB = 0.45
+
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
     exps = np.exp(logits - np.max(logits, axis=-1, keepdims=True))
@@ -52,10 +58,15 @@ class CSIActivityEngine:
             label = "anomaly" if prob >= 0.5 else "normal"
             return prob, label
 
-        LABELS = ["NORMAL", "MOVE", "FALL"]
         if output.ndim == 1 and output.shape[0] == len(LABELS):
             probabilities = _softmax(output)
-            best_index = int(np.argmax(probabilities))
+            sorted_idx = np.argsort(probabilities)[::-1]
+            best_index = int(sorted_idx[0])
+
+            # FALL 확신도 부족 시 차선 클래스로 강등
+            if LABELS[best_index] == "FALL" and float(probabilities[best_index]) < FALL_MIN_PROB:
+                best_index = int(sorted_idx[1])
+
             probs = {LABELS[i]: float(probabilities[i]) for i in range(len(LABELS))}
             return float(probabilities[best_index]), LABELS[best_index], probs
 
